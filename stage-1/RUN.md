@@ -95,5 +95,9 @@ Strategy knobs (environment variables; the defaults are the measured best):
 | `DOSSIER_EXTRACT_PER_FIELD` | `1` | Pages read in full per unsupported field before research |
 | `DOSSIER_SHORT_SNIPPET_IS_WHOLE` | `0` | Treat a lite snippet under 300 characters as the whole prose (the mock's rule; not true of the live provider) |
 | `DOSSIER_TAVILY_FALLBACK` | `1` | Domain search via Tavily when Nimble refuses it |
+| `DOSSIER_MAX_CITATIONS` | `1` | Excerpts cited per field (fewer cited pages make a refresh's re-read cheaper) |
+| `DOSSIER_REREAD_AFTER_SEARCH` | `1` | On a refresh, re-read cited pages only for fields the domain search leaves unsupported (at once with it when the provider is slow) |
+| `DOSSIER_MERGED_FIELD_SEARCH` | `0` | One search for all unsupported fields instead of one each (measured worse) |
+| `DOSSIER_WIDEN_UNTIL_DRY` | `1` | Phrase-by-phrase widening stops at a search that returns no unread page about the company |
 | `DOSSIER_CALL_TIMEOUT` | `40` | Seconds per provider request (at least 30) |
 | `DOSSIER_BUILD_SECONDS` | `270` | The engine's own end for a build (125 to 280) |

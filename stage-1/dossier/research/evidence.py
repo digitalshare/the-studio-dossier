@@ -15,13 +15,14 @@ from dossier.research.pages import MAX_EXCERPT
 from dossier.research.support import (HEADCOUNT_RANGES, Company, amounts, collapse,
                                       headcount_range, numbers, supported_value)
 
-MAX_CITATIONS = 3
+MAX_CITATIONS = 1
 _RANGE_LABELS = {label for _, _, label in HEADCOUNT_RANGES} | {"10001+"}
 
 
 class Evidence:
-    def __init__(self, company: Company) -> None:
+    def __init__(self, company: Company, max_citations: int = MAX_CITATIONS) -> None:
         self.company = company
+        self.max_citations = max(1, max_citations)
         # field -> value -> {(url, excerpt): provider}
         self._support: dict[str, dict[FieldValue, dict[tuple[str, str], str]]] = {
             name: {} for name in FIELD_NAMES}
@@ -53,23 +54,31 @@ class Evidence:
     def findings(self) -> dict[str, Finding]:
         """One value per supported field, chosen deterministically (ruling A-26): the value
         supported by the most distinct pages, then one the company's own site supports,
-        then the lexically first; cited by up to three of its excerpts."""
-        result = {}
+        then the lexically first. Each is cited by up to ``max_citations`` of its excerpts,
+        preferring pages that also support other fields' values, so that a refresh has
+        fewer pages to re-read (ruling R-02)."""
+        chosen = {}
         for name, values in self._support.items():
-            if not values:
-                continue
-            value = min(values, key=lambda v: (-len({u for u, _ in values[v]}),
-                                               not any(self._own(u) for u, _ in values[v]),
-                                               str(v)))
-            excerpts = sorted(values[value].items(),
-                              key=lambda item: (not self._own(item[0][0]), item[0]))
+            if values:
+                chosen[name] = min(values, key=lambda v, vs=values: (
+                    -len({u for u, _ in vs[v]}), not any(self._own(u) for u, _ in vs[v]),
+                    str(v)))
+        shared: dict[str, int] = {}
+        for name, value in chosen.items():
+            for url in {u for u, _ in self._support[name][value]}:
+                shared[url] = shared.get(url, 0) + 1
+        result = {}
+        for name, value in chosen.items():
+            excerpts = sorted(self._support[name][value].items(),
+                              key=lambda item: (-shared[item[0][0]], not self._own(item[0][0]),
+                                                item[0]))
             citations, seen_urls = [], set()
             for (url, text), provider in excerpts:
                 if url in seen_urls:
                     continue
                 seen_urls.add(url)
                 citations.append(Citation(url=url, excerpt=text, provider=provider))
-                if len(citations) == MAX_CITATIONS:
+                if len(citations) == self.max_citations:
                     break
             result[name] = Finding(value=value, citations=tuple(citations))
         return result

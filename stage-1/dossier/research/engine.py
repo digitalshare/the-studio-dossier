@@ -68,6 +68,12 @@ class Settings:
     build_seconds: float = 270.0     # the engine's own end (A-09: < 300 s, >= 120 s)
     short_snippet_is_whole: bool = False  # a snippet shorter than 300 chars is all prose
     tavily_fallback: bool = True     # domain search via Tavily if Nimble cannot answer
+    max_citations: int = 1           # excerpts cited per field
+    merged_field_search: bool = False  # step 2 as one search for all missing fields
+    reread_after_search: bool = True   # refresh: re-read cited URLs only for fields the
+                                       # domain search leaves unsupported
+    widen_until_dry: bool = True     # phrase-by-phrase widening stops at a search that
+                                     # returns no unread page about the company
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -79,11 +85,16 @@ class Settings:
             build_seconds=min(280.0, max(125.0, _env_float("DOSSIER_BUILD_SECONDS", 270.0))),
             short_snippet_is_whole=os.environ.get("DOSSIER_SHORT_SNIPPET_IS_WHOLE") == "1",
             tavily_fallback=os.environ.get("DOSSIER_TAVILY_FALLBACK", "1") != "0",
+            max_citations=int(_env_float("DOSSIER_MAX_CITATIONS", 1)),
+            merged_field_search=os.environ.get("DOSSIER_MERGED_FIELD_SEARCH") == "1",
+            reread_after_search=os.environ.get("DOSSIER_REREAD_AFTER_SEARCH", "1") != "0",
+            widen_until_dry=os.environ.get("DOSSIER_WIDEN_UNTIL_DRY", "1") != "0",
         )
 
 
 SNIPPET_LENGTH = 300  # a lite snippet shows at most this much prose
 SLOW_AFTER_SECONDS = 3.0  # a build this far in before widening has slow providers
+FAST_ANSWER_SECONDS = 0.5  # a search answered this quickly comes from a fast provider
 
 
 class _Build:
@@ -94,7 +105,7 @@ class _Build:
         self.job = job
         self.settings = settings
         self.company = Company(job.domain)
-        self.evidence = Evidence(self.company)
+        self.evidence = Evidence(self.company, settings.max_citations)
         self.hits: dict[str, Hit] = {}       # every URL a search returned, first hit kept
         self.ranking: dict[str, list[str]] = {}  # query -> result URLs, best first
         self.read: set[str] = set()          # URLs whose full text was asked for
@@ -122,13 +133,33 @@ class _Build:
         build one search aimed at every field (a domain search's top ten has never held
         all the company's evidence), on a refresh a re-read of the URLs the last ready
         build cited (ruling R-02)."""
-        tasks = [self._domain_search()]
         if self.job.previous:
-            cited = sorted({c.url for f in self.job.previous.values() for c in f.citations})
-            tasks.append(self._read(cited))
-        elif self.settings.combined_search:
+            await self._refresh_reads()
+            return
+        tasks = [self._domain_search()]
+        if self.settings.combined_search:
             tasks.append(self._search(self._combined_query(list(FIELD_NAMES))))
         await asyncio.gather(*tasks)
+
+    async def _refresh_reads(self) -> None:
+        """The domain search and the re-read of what the last ready build cited (R-02).
+        The re-read waits for the search, to skip fields its snippets already support,
+        unless the provider is slow to answer: then both run at once to keep the build
+        inside its time."""
+        search = asyncio.ensure_future(self._domain_search())
+        if self.settings.reread_after_search:
+            done, _ = await asyncio.wait({search}, timeout=FAST_ANSWER_SECONDS)
+            if done:
+                await search
+                if self.evidence.missing():
+                    await self._read(self._cited(self.evidence.missing()))
+                return
+        await asyncio.gather(search, self._read(self._cited(list(FIELD_NAMES))))
+
+    def _cited(self, fields: list[str]) -> list[str]:
+        """The URLs the last ready build cited for these fields."""
+        return sorted({c.url for name in fields if name in self.job.previous
+                       for c in self.job.previous[name].citations})
 
     async def _domain_search(self) -> None:
         """The build's one successful search whose query is exactly the domain."""
@@ -198,7 +229,10 @@ class _Build:
         return chosen
 
     async def _field_searches(self, fields: list[str]) -> list[str]:
-        """One search aimed at each field."""
+        """One search aimed at each field, or one aimed at them all."""
+        if self.settings.merged_field_search and len(fields) > 1:
+            merged = " ".join([self.company.domain, *(FIELD_QUERY_TERMS[f] for f in fields)])
+            return await self._searches([merged])
         return await self._searches([self._aimed_query(f) for f in fields])
 
     def _unread(self) -> list[str]:
@@ -270,10 +304,25 @@ class _Build:
             missing = self.evidence.missing()
             if not missing:
                 return
-            await self._searches([q for r in group for f in missing
-                                  for q in self._widening_queries(r, f)])
+            queries = [q for r in group for f in missing for q in self._widening_queries(r, f)]
+            if group == (2,) and self.settings.widen_until_dry and not self._started_slow():
+                await self._searches_until_dry(queries)
+            else:
+                await self._searches(queries)
             if self.evidence.missing() and index >= len(rounds) - 2:
                 await self._read_all_unread()
+
+    async def _searches_until_dry(self, queries: list[str]) -> None:
+        """Run the queries one at a time until one returns no unread page about the
+        company, or every field is supported."""
+        for query in queries:
+            if not self.evidence.missing():
+                return
+            before = {u for u in self._unread() if self._about_company(u)}
+            if not await self._searches([query]):
+                continue
+            if not {u for u in self._unread() if self._about_company(u)} - before:
+                return
 
     def _started_slow(self) -> bool:
         return time.monotonic() - self.started > SLOW_AFTER_SECONDS
