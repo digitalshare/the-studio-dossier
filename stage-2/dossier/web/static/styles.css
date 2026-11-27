@@ -37,6 +37,8 @@ h1 { font-size: 1.6rem; }
 h2 { font-size: 1.15rem; }
 p { margin: 0 0 var(--space-3); }
 .break { overflow-wrap: anywhere; word-break: break-word; }
+/* Web text can hold words longer than a phone is wide: let any of it wrap inside a card. */
+.card, .list-item, .empty, .notice { overflow-wrap: anywhere; }
 .muted { color: var(--ink-soft); }
 .mono { font-family: var(--mono); font-size: 0.92em; }
 
@@ -141,6 +143,10 @@ input[type="text"], input[type="email"], input[type="password"], input[type="sea
 .citation { border-top: 1px solid var(--line); padding-top: var(--space-2); }
 .citation blockquote, .candidate blockquote { margin: 0 0 var(--space-1); padding-left: var(--space-3); border-left: 3px solid var(--line); color: var(--ink); }
 .citation .meta, .candidate .meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: center; font-size: 0.88rem; color: var(--ink-soft); }
+
+.auth-card { max-width: 460px; margin: var(--space-6) auto; }
+.auth-switch { margin-top: var(--space-4); }
+.search-form { max-width: none; margin-bottom: var(--space-3); }
 
 /* Evidence and contested screens */
 .candidates { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }

@@ -60,7 +60,10 @@ export async function request(method, path, { body, key, auth = true } = {}) {
   }
   if (response.ok) return { kind: "ok", status: response.status, data };
   const error = (data && data.error) || {};
-  if (response.status === 401 && auth) signOut();
+  if (response.status === 401 && auth) {  // the session ended: sign in again, then come back
+    signOut();
+    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+  }
   return {
     kind: "refused", status: response.status, code: error.code || "error",
     message: error.message || `The request was refused (${response.status}).`,

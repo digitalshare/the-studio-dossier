@@ -30,7 +30,7 @@ export async function renderContested(app) {
     for (const [name, label] of FIELDS) {
       const field = d.fields[name];
       if (field.status !== "contested") continue;
-      const distinct = [...new Map(field.candidates.map((c) => [dataValue(c.value).trim(), c.value])).values()];
+      const distinct = [...new Map((field.candidates || []).map((c) => [dataValue(c.value).trim(), c.value])).values()];
       items.push(h("li", {
         class: "card contested-item", testid: `contested-item-${d.domain}-${name}`,
         dataset: { value: dataValue(field.value) },

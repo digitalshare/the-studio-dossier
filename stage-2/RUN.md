@@ -133,6 +133,13 @@ Behaviour worth knowing:
   read does not stop that. Every read takes a ticket and only the newest ticket's answer
   is drawn, so a delayed earlier answer never overwrites a later one.
 - `/contested` reads the whole list, then each dossier, six at a time.
+- A 401 on any read or write signs the browser out and opens sign-in, coming back after
+  (one place: `api.js`).
+- Against a stage-1 API (before an export/import upgrade, ruling B-21) the screens work
+  unchanged: fields without `candidates` show their cited sources on the evidence screen,
+  with a note that page kind and publication time are not known, and no `candidate-*`
+  element claims a kind, date or selection the data lacks. The token format is the same,
+  so the browser stays signed in across the upgrade.
 
 ## Research
 

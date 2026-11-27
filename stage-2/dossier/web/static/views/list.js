@@ -18,6 +18,7 @@ export function renderList(app) {
     h("div", {}, h("label", { for: "research-domain" }, "Company domain"), input), submit);
 
   async function research() {
+    if (submit.disabled) return; // one request at a time (double click, repeated Enter)
     const body = { domain: input.value };
     if (!pending || !pending.same("POST", "/dossiers", body)) pending = new Write("POST", "/dossiers", body);
     submit.disabled = true;
@@ -82,7 +83,7 @@ export function renderList(app) {
       form, outcomeSlot),
     h("section", {},
       h("div", { class: "section-head" }, h("h2", {}, "Dossiers")),
-      h("div", { class: "form", style: "max-width: none; margin-bottom: var(--space-3);" },
+      h("div", { class: "form search-form" },
         h("div", {}, h("label", { for: "dossier-search" }, "Search dossiers"), search)),
       listSlot));
   load();

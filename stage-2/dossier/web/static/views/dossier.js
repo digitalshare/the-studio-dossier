@@ -30,6 +30,7 @@ export function renderDossier(app, domain) {
     if (outcome === null) return; // a later read has started: it decides
     if (outcome.kind === "ok") {
       last = outcome.data;
+      showNormalisedUrl(last.domain, "");
       draw(last);
     } else if (outcome.kind === "refused" && (outcome.status === 404 || outcome.status === 422)) {
       last = null;
@@ -40,8 +41,7 @@ export function renderDossier(app, domain) {
           : `Nobody has researched ${domain} yet.`),
         h("p", {}, h("a", { href: "/" }, "Research it from the dossier list"))));
     } else if (outcome.kind === "refused" && outcome.status === 401) {
-      location.assign(`/login?next=${encodeURIComponent(location.pathname)}`);
-      return;
+      return; // api.js has sent the browser to sign in
     } else if (!last) {
       replace(body, notice("error", null, "The dossier could not be loaded.", outcome.message,
         h("button", { class: "button", type: "button", onclick: read }, "Try again")));
@@ -78,17 +78,13 @@ export function renderDossier(app, domain) {
   }
 
   function draw(d) {
-    const building = d.state === "building";
-    const focused = document.activeElement && document.activeElement.dataset
-      ? document.activeElement.dataset.testid : null;
+    const focused = document.activeElement ? document.activeElement.id : "";
     replace(body,
       h("section", { class: "card dossier-head" },
         h("div", { class: "section-head" },
           h("h1", { class: "break", testid: "dossier-domain" }, d.domain),
           h("span", { class: `chip ${d.state}`, testid: "dossier-state" }, d.state)),
-        h("p", { class: "muted" }, building ? "Research is running; this page updates by itself."
-          : d.state === "failed" ? "The latest research could not reach any source; the fields below are from the last complete research."
-            : "Research complete."),
+        h("p", { class: "muted" }, stateNote(d)),
         h("div", { class: "facts" },
           h("span", {}, "Spent ", h("strong", { testid: "dossier-spent", dataset: { units: String(d.spent_units) } },
             units(d.spent_units))),
@@ -96,22 +92,45 @@ export function renderDossier(app, domain) {
             h("strong", { testid: "dossier-researched-at" }, when(d.researched_at))) : null),
         h("div", { class: "actions" },
           h("button", {
-            class: "button primary", type: "button", testid: "dossier-refresh", onclick: refresh,
-            "data-busy-on-write": true,
+            id: "refresh-button", class: "button primary", type: "button", testid: "dossier-refresh",
+            onclick: refresh, "data-busy-on-write": true,
           }, "Refresh research"),
-          h("button", { class: "button", type: "button", testid: "dossier-reload", onclick: read }, "Reload"),
+          h("button", { id: "reload-button", class: "button", type: "button", testid: "dossier-reload", onclick: read },
+            "Reload"),
           h("a", { class: "button", href: `/dossiers/${encodeURIComponent(d.domain)}/evidence`, testid: "dossier-evidence-link" },
             "All evidence")),
         actionSlot),
       h("section", { class: "fields" }, FIELDS.map(([name, label]) => fieldCard(name, label, d.fields[name]))));
     // Redrawing while building must not take keyboard focus away from the user's control.
-    if (focused) body.querySelector(`[data-testid="${focused}"]`)?.focus();
+    if (focused) document.getElementById(focused)?.focus();
   }
 
   read();
 }
 
+// What the state means for the values on screen: a refresh keeps the last values until it
+// completes, and a failed build keeps them too.
+function stateNote(d) {
+  const since = d.researched_at ? `the research of ${when(d.researched_at)}` : null;
+  if (d.state === "building") {
+    return since ? `A new research is running. The values below are from ${since} until it finishes; this page updates by itself.`
+      : "Research is running. This page updates by itself when it finishes.";
+  }
+  if (d.state === "failed") {
+    return since ? `The latest research could not reach any source. The values below are kept from ${since}.`
+      : "The research could not reach any source, so nothing is known yet. Refresh to try again.";
+  }
+  return "Research complete. Every value cites the pages it came from.";
+}
+
+// Show the normalised domain in the address bar (/dossiers/WWW.Example.com -> example.com).
+export function showNormalisedUrl(domain, suffix) {
+  const wanted = `/dossiers/${encodeURIComponent(domain)}${suffix}`;
+  if (location.pathname !== wanted) history.replaceState(null, "", wanted);
+}
+
 function fieldCard(name, label, field) {
+  const candidates = field.candidates || []; // a stage-1 API sends none (ruling B-21)
   const hasValue = field.value !== null && field.value !== undefined;
   return h("article", { class: "field", testid: `field-${name}`, dataset: { status: field.status } },
     h("div", { class: "field-top" },
@@ -123,7 +142,7 @@ function fieldCard(name, label, field) {
       : h("p", { class: "field-none" }, "Not found in the sources read"),
     field.status === "contested"
       ? h("p", { class: "muted", testid: `field-contested-${name}` },
-        `Sources disagree: ${new Set(field.candidates.map((c) => dataValue(c.value).trim())).size} different values. `,
+        `Sources disagree: ${new Set(candidates.map((c) => dataValue(c.value).trim())).size} different values. `,
         "The value shown is the most authoritative, most recent one.")
       : null,
     h("ol", { class: "citations", testid: `field-citations-${name}`, "aria-label": `${label} sources` },
@@ -134,11 +153,11 @@ function fieldCard(name, label, field) {
       h("div", { class: "meta" },
         safeLink(c.url, c.url, { class: "break" }),
         h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`),
-        sourceKind(field, c))))));
+        sourceKind(candidates, c))))));
 }
 
-function sourceKind(field, citation) {
-  const match = field.candidates.find((c) => c.url === citation.url && c.excerpt === citation.excerpt);
+function sourceKind(candidates, citation) {
+  const match = candidates.find((c) => c.url === citation.url && c.excerpt === citation.excerpt);
   if (!match) return null;
   return [h("span", { class: "badge" }, kindLabel(match.kind)),
     match.published_at ? h("span", {}, `published ${when(match.published_at)}`) : null];

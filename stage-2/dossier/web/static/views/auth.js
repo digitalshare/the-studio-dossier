@@ -49,11 +49,11 @@ export function renderAuth(app, mode) {
       h("p", {}, message)));
   });
 
-  replace(app, h("section", { class: "card", style: "max-width: 460px; margin: var(--space-6) auto;" },
+  replace(app, h("section", { class: "card auth-card" },
     h("h1", {}, signup ? "Create an account" : "Sign in"),
     h("p", { class: "muted" }, "Dossier keeps a cited research profile for every company you look up."),
     form,
-    h("p", { class: "muted", style: "margin-top: var(--space-4);" },
+    h("p", { class: "muted auth-switch" },
       signup ? "Already have an account? " : "New here? ",
       h("a", { href: signup ? `/login${location.search}` : `/signup${location.search}` },
         signup ? "Sign in" : "Create an account"))));
