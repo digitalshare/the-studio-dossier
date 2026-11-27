@@ -43,6 +43,14 @@ class Evidence:
                     del values[value]
         self.add_sentences(url, provider, sentences)
 
+    def drop(self, name: str, url: str, excerpt: str) -> None:
+        """Withdraw one excerpt shown not to be evidence."""
+        values = self._support[name]
+        for value in list(values):
+            values[value].pop((url, excerpt), None)
+            if not values[value]:
+                del values[value]
+
     def add_snippet(self, url: str, provider: str, sentences: list[str]) -> None:
         self._from_snippet.update((url, s) for s in sentences)
         self.add_sentences(url, provider, sentences)

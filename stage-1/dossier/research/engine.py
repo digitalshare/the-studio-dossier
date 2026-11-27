@@ -23,13 +23,14 @@ import logging
 import os
 import time
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 from typing import Any
 
 from dossier.research import FIELD_NAMES, BuildJob, ResearchResult
 from dossier.research.evidence import Evidence
 from dossier.research.gateway import BUDGET_UNITS, EXTRACT_COST, SEARCH_COST, CallFailed
 from dossier.research.gateway import Gateway, Hit
-from dossier.research.pages import full_text_sentences, snippet_sentences
+from dossier.research.pages import all_sentences, full_text_sentences, snippet_sentences
 from dossier.research.support import STATEMENT_PHRASES, Company, collapse, supported_value
 
 log = logging.getLogger("dossier.research")
@@ -65,7 +66,8 @@ class Settings:
     field_searches: bool = True      # step 3: one search aimed at each missing field
     extract_per_field: int = 1       # step 4: pages read per missing field
     call_timeout: float = 40.0       # per provider request (A-09: at least 30 s)
-    build_seconds: float = 270.0     # the engine's own end (A-09: < 300 s, >= 120 s)
+    build_seconds: float = 270.0     # the engine's own end (A-09: < 300 s; at least 150 s,
+                                     # so calls may start for the first 120 s)
     short_snippet_is_whole: bool = False  # a snippet shorter than 300 chars is all prose
     tavily_fallback: bool = True     # domain search via Tavily if Nimble cannot answer
     max_citations: int = 1           # excerpts cited per field
@@ -82,7 +84,7 @@ class Settings:
             field_searches=os.environ.get("DOSSIER_FIELD_SEARCHES", "1") != "0",
             extract_per_field=int(_env_float("DOSSIER_EXTRACT_PER_FIELD", 1)),
             call_timeout=max(30.0, _env_float("DOSSIER_CALL_TIMEOUT", 40.0)),
-            build_seconds=min(280.0, max(125.0, _env_float("DOSSIER_BUILD_SECONDS", 270.0))),
+            build_seconds=min(280.0, max(150.0, _env_float("DOSSIER_BUILD_SECONDS", 270.0))),
             short_snippet_is_whole=os.environ.get("DOSSIER_SHORT_SNIPPET_IS_WHOLE") == "1",
             tavily_fallback=os.environ.get("DOSSIER_TAVILY_FALLBACK", "1") != "0",
             max_citations=int(_env_float("DOSSIER_MAX_CITATIONS", 1)),
@@ -111,7 +113,8 @@ class _Build:
         self.hits: dict[str, Hit] = {}       # every URL a search returned, first hit kept
         self.ranking: dict[str, list[str]] = {}  # query -> result URLs, best first
         self.read: set[str] = set()          # URLs whose full text was asked for
-        self.texts: dict[str, list[str]] = {}  # URL -> sentences of its full text, when held
+        self.texts: dict[str, list[str]] = {}  # URL -> every sentence of its full text, held
+        self.claims: list[Any] = []          # research claims received
         self.queries: set[str] = set()
         self.started = time.monotonic()
 
@@ -285,11 +288,14 @@ class _Build:
             log.info("%s: %s", self.company.domain, exc)
             self.read.discard(url)  # not read: a later step may try again
             return
-        if text is not None:
-            sentences = full_text_sentences(text)
-            self.texts[url] = sentences
-            # The whole page replaces what its snippet suggested.
-            self.evidence.replace_page(url, "nimble", sentences)
+        if text is not None and text.strip():
+            self.texts[url] = all_sentences(text)
+            # The whole page replaces what its snippet suggested, and shows whether a
+            # research claim citing it quoted only part of a sentence (A-02).
+            self.evidence.replace_page(url, "nimble", full_text_sentences(text))
+            for claim in self.claims:
+                if claim.url == url and self._cut_from_unsupporting(claim):
+                    self.evidence.drop(claim.field, url, collapse(claim.excerpt))
             self._publish()
 
     async def _research(self) -> None:
@@ -301,6 +307,7 @@ class _Build:
         except CallFailed as exc:
             log.info("%s: %s", self.company.domain, exc)
             return
+        self.claims.extend(claims)
         for claim in claims:
             if self._cut_from_unsupporting(claim):
                 continue
@@ -323,7 +330,7 @@ class _Build:
         had all of them read), then search once more phrase by phrase and read what that
         adds."""
         # With slow providers, the rounds run together to stay inside the build's time.
-        rounds = [(0, 1), (2,)] if self._started_slow() else [(0,), (1,), (2,)]
+        rounds = [(0, 1, 2)] if self._started_slow() else [(0,), (1,), (2,)]
         for index, group in enumerate(rounds):
             missing = self.evidence.missing()
             if not missing:
@@ -377,6 +384,12 @@ class _Build:
         return bool(self.company.name_or_domain.search(self.hits[url].snippet))
 
 
+def _live_endpoint() -> bool:
+    """Nimble's live endpoint: NIMBLE_BASE_URL unset, or on host sdk.nimbleway.com."""
+    base = os.environ.get("NIMBLE_BASE_URL")
+    return not base or urlsplit(base).hostname == "sdk.nimbleway.com"
+
+
 class WebEngine:
     """Researches companies through WebRouter (``web_router``), in this process.
 
@@ -415,7 +428,8 @@ class WebEngine:
         except Exception:  # noqa: BLE001 - e.g. no credential: no call can be made
             log.exception("cannot build the WebRouter client")
             return job.result()
-        gateway = Gateway(router, job, deadline, self._settings.call_timeout, self._tavily)
+        gateway = Gateway(router, job, deadline, self._settings.call_timeout, self._tavily,
+                          live=_live_endpoint())
         build = _Build(gateway, job, self._settings)
         try:
             await asyncio.wait_for(build.run(), max(1.0, gateway.remaining()))

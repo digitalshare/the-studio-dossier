@@ -39,6 +39,8 @@ METHOD_DOWN_AFTER = 2      # distinct calls of one method refused on every attem
                            # the method is not tried again in this build
 MIN_CALL_SECONDS = 30.0    # no call starts with less than this left (ruling A-09)
 RESEARCH_SECONDS = 240.0   # how long a research run is waited for (live runs take minutes)
+FAST_ANSWER = 1.0          # ruling R-04: while every answer arrives within this, the build
+FAST_CUTOFF = 8.8          # starts no call or attempt after this many seconds
 
 
 class CallFailed(Exception):
@@ -95,20 +97,39 @@ class Gateway:
     """The provider calls of one build."""
 
     def __init__(self, router: Any, job: BuildJob, deadline: float, call_timeout: float,
-                 tavily: bool) -> None:
+                 tavily: bool, live: bool) -> None:
         self._router = router
         self._job = job
         self.budget = Budget(job)
         self._deadline = deadline
         self._call_timeout = call_timeout
         self.tavily = tavily
+        self.started = time.monotonic()
+        # Ruling R-04: against non-live endpoints that have answered every call within a
+        # second, the build stops starting calls at FAST_CUTOFF (spec §8's 10 s bound);
+        # otherwise ruling A-09's slow-provider timing applies.
+        self._fast = not live
         self._refused: dict[tuple[str, str], int] = {}  # method -> calls refused throughout
+        self._answered: set[tuple[str, str]] = set()     # methods with an answered call
 
     def remaining(self) -> float:
         return self._deadline - time.monotonic()
 
     def _method_down(self, method: tuple[str, str]) -> bool:
-        return self._refused.get(method, 0) >= METHOD_DOWN_AFTER
+        """A method none of whose calls was ever answered, and whose calls were refused
+        throughout at least ``METHOD_DOWN_AFTER`` times."""
+        return method not in self._answered and self._refused.get(method, 0) >= METHOD_DOWN_AFTER
+
+    def out_of_time(self) -> bool:
+        """No new call or attempt may start: too close to the engine's end (A-09), or past
+        the fast-regime cut-off (R-04)."""
+        if self.remaining() < MIN_CALL_SECONDS:
+            return True
+        return self._fast and time.monotonic() - self.started > FAST_CUTOFF
+
+    def _timed(self, started: float) -> None:
+        if time.monotonic() - started > FAST_ANSWER:
+            self._fast = False
 
     async def _attempt(self, cost: int, call: Callable[[], Awaitable[T]], what: str,
                        method: tuple[str, str], retries: int = REFUSED_RETRIES,
@@ -121,15 +142,19 @@ class Gateway:
         for attempt in range(1 + retries):
             if attempt:
                 await asyncio.sleep(RETRY_WAIT_SECONDS)
-            if self.remaining() < MIN_CALL_SECONDS or not self.budget.reserve(cost):
+            if self.out_of_time() or not self.budget.reserve(cost):
                 raise CallFailed(f"{what}: no budget or time left")
+            started = time.monotonic()
             try:
                 result = await asyncio.wait_for(
                     call(), min(self._call_timeout + 5, self.remaining()))
             except ExtractFailedError:
+                self._timed(started)
+                self._answered.add(method)
                 self.budget.settle(cost, charged=True)
                 return None  # answered with no page: charged, not a success
             except ProviderError as exc:
+                self._timed(started)
                 status = exc.status_code
                 if status is None or status < 400:  # no answer, or an unusable answer
                     self.budget.settle(cost, charged=True)
@@ -143,11 +168,14 @@ class Gateway:
                 self.budget.settle(cost, charged=False)
                 raise CallFailed(f"{what}: {exc}") from exc
             except (asyncio.TimeoutError, OSError) as exc:
+                self._fast = False
                 self.budget.settle(cost, charged=True)
                 raise CallFailed(f"{what}: no answer", lost=True) from exc
             except asyncio.CancelledError:
                 self.budget.settle(cost, charged=True)  # sent: it costs (spec §9)
                 raise
+            self._timed(started)
+            self._answered.add(method)
             self.budget.settle(cost, charged=True)
             if success:
                 self._job.succeeded = True
@@ -210,16 +238,25 @@ class Gateway:
         return claims
 
     async def _research_result(self, run: Any, what: str) -> Any:
+        """The accepted run's answer. A refused or lost status check of a run still queued
+        or running is asked again; a run that ended without an answer (failed or cancelled)
+        is not waited for."""
         give_up = time.monotonic() + min(RESEARCH_SECONDS, max(self.remaining() - 1, 1))
         while True:
             left = give_up - time.monotonic()
-            if left <= 0:
+            if left <= 0 or (self._fast and time.monotonic() - self.started > FAST_CUTOFF):
                 raise CallFailed(f"{what}: no result in time")
+            started = time.monotonic()
             try:
-                return await asyncio.wait_for(run.aresult(timeout=None), left)
+                answer = await asyncio.wait_for(run.aresult(timeout=None), left)
+                self._timed(started)
+                return answer
             except ProviderError as exc:
+                self._timed(started)
                 status = exc.status_code
-                if status is not None and status != 429 and status < 500:
+                progress = getattr(run, "progress", None)
+                ended = progress is not None and progress.is_terminal
+                if ended or (status is not None and status != 429 and status < 500):
                     raise CallFailed(f"{what}: the run failed: {exc}") from exc
                 log.info("%s: status check answered %s; asking again", what, status)
             except (asyncio.TimeoutError, WebRouterError) as exc:

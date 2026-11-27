@@ -273,3 +273,36 @@ def test_cancelling_a_refresh_stops_its_domain_search():
 
     before, after = asyncio.run(body())
     assert before == after == 1
+
+
+def test_a_research_run_that_failed_is_not_waited_for():
+    class Failed(FakeRouter):
+        async def submit_research(self, query, **kwargs):
+            self.calls.append(("research", query))
+            router = self
+
+            class Run:
+                progress = SimpleNamespace(is_terminal=True)
+
+                async def aresult(self, timeout=None):
+                    router.calls.append(("research-result", query))
+                    raise ProviderError("nimble", "run failed")
+            return Run()
+
+    filler = "Acme Robotics builds arms. " * 20
+    router = Failed([_page("https://acme-robotics.test/a", filler + "\nAcme Robotics was founded in 2014.")])
+    import time as _time
+    started = _time.monotonic()
+    result, _ = run_engine(router)
+    assert _time.monotonic() - started < 5
+    assert sum(1 for c in router.calls if c[0] == "research-result") == 1
+    assert result.fields["founded_year"].value == 2014
+
+
+def test_fast_regime_stops_starting_calls_at_the_cutoff(monkeypatch):
+    import dossier.research.gateway as gateway
+    monkeypatch.setattr(gateway, "FAST_CUTOFF", 0.0)
+    router = FakeRouter(FULL)
+    monkeypatch.setenv("NIMBLE_BASE_URL", "http://mock.test/nimble")
+    result, spent = run_engine(router)
+    assert router.calls == [] and spent == 0 and not result.succeeded

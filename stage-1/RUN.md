@@ -100,4 +100,4 @@ Strategy knobs (environment variables; the defaults are the measured best):
 | `DOSSIER_MERGED_FIELD_SEARCH` | `0` | One search for all unsupported fields instead of one each (measured worse) |
 | `DOSSIER_WIDEN_UNTIL_DRY` | `1` | Phrase-by-phrase widening of a field stops, after at least two answered searches, at an answered search that adds no unread page |
 | `DOSSIER_CALL_TIMEOUT` | `40` | Seconds per provider request (at least 30) |
-| `DOSSIER_BUILD_SECONDS` | `270` | The engine's own end for a build (125 to 280) |
+| `DOSSIER_BUILD_SECONDS` | `270` | The engine's own end for a build (150 to 280) |

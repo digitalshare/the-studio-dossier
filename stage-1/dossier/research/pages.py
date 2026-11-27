@@ -59,6 +59,11 @@ def _citable(sentences: list[str]) -> list[str]:
     return [collapse(s) for s in sentences if 0 < len(collapse(s)) <= MAX_EXCERPT]
 
 
+def all_sentences(text: str) -> list[str]:
+    """Every sentence of a full page text's prose, whitespace collapsed, whatever its length."""
+    return [collapse(s) for s in split_prose(prose_of(text)) if collapse(s)]
+
+
 def full_text_sentences(text: str) -> list[str]:
     """Citable sentences of a full page text (header stripped)."""
     return _citable(split_prose(prose_of(text)))
