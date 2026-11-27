@@ -152,7 +152,7 @@ def _ceos(text, domain):
     return [masked[r[0][0]:r[-1][1]] for r in _cap_runs(masked, (" ",)) if len(r) in (2, 3)]
 
 
-NUM = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?![.,]?\d)"
+NUM = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?(?![.,]?[0-9])"
 AMOUNT_A = re.compile(rf"(?<!{ALNUM})(?:US\$|USD|\$) ?({NUM})"
                       rf"(?:(k|mn|m|bn)| (thousand|million|billion))?(?!{ALNUM})", re.I)
 AMOUNT_B = re.compile(rf"(?<!{ALNUM})(?<![0-9][.,])({NUM})(?: (thousand|million|billion))?"
@@ -172,19 +172,20 @@ def _amounts(text):
     return out
 
 
-def _numbers(text):
-    """Plain integers (no decimal part) that are not part of an amount."""
+def _numbers(text, written=False):
+    """Plain integers (no decimal part) that are not part of an amount, thousands commas
+    removed unless `written`."""
     spans = [span for span, _ in _amounts(text)]
     out = []
-    for m in re.finditer(r"\d+(?:[.,]\d+)*", text):
+    for m in re.finditer(r"[0-9]+(?:[.,][0-9]+)*", text):
         before, after = text[m.start() - 1:m.start()], text[m.end():m.end() + 1]
         if before.isalpha() or after.isalpha():
             continue
-        if not re.fullmatch(r"(?:\d{1,3}(?:,\d{3})+|\d+)", m.group()):
+        if not re.fullmatch(r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)", m.group()):
             continue
         if any(a <= m.start() and m.end() <= b for a, b in spans):
             continue
-        out.append(m.group().replace(",", ""))
+        out.append(m.group() if written else m.group().replace(",", ""))
     return out
 
 
@@ -201,7 +202,8 @@ def values_in(field, text, domain):
     if field == "ceo":
         return _ceos(text, domain)
     if field == "founded_year":
-        return [int(n) for n in _numbers(text) if len(n) == 4 and 1800 <= int(n) <= 2099]
+        return [int(n) for n in _numbers(text, written=True)
+                if len(n) == 4 and n.isdigit() and 1800 <= int(n) <= 2099]
     if field == "headcount_range":
         return [headcount_range(int(n)) for n in _numbers(text) if int(n) >= 1]
     return [v for _, v in _amounts(text) if v is not None]
@@ -227,6 +229,31 @@ def supports(excerpt, field, value, domain) -> bool:
     return got is not None and type(got) is type(value) and got == value
 
 
+def claim_value(field, value):
+    """A research claim's value in the API's form (S1-061), or None when it has none."""
+    if value is None or isinstance(value, bool):
+        return None
+    if field in ("legal_name", "hq_city", "ceo"):
+        return value.strip() if isinstance(value, str) else None
+    if field == "headcount_range" and isinstance(value, str) and value in {
+            label for _, label in RANGES} | {"10001+"}:
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if field == "funding_total":
+            found = {v for _, v in _amounts(text) if v is not None}
+            if not found and re.fullmatch(r"[0-9]+", text):
+                return int(text)
+        else:
+            found = {int(n) for n in _numbers(text)}
+        if len(found) != 1:
+            return None
+        value = found.pop()
+    if not isinstance(value, int):
+        return None
+    return headcount_range(value) if field == "headcount_range" else value
+
+
 # ---- corpus and evidence -------------------------------------------------------------
 
 def served_text(page: dict) -> str:
@@ -237,7 +264,16 @@ def served_text(page: dict) -> str:
             ("Canonical", lineage.get("canonical")),
             ("First-Published-By", lineage.get("first_published_by")),
             ("Facts", json.dumps(page["facts"], ensure_ascii=False) if page.get("facts") else None)]
-    return "\n".join(f"{k}: {v}" for k, v in head if v is not None) + "\n\n" + page["text"]
+    return "\n".join(f"{k}: {v}" for k, v in head if v is not None) + "\n\n" + served_prose(page)
+
+
+def served_prose(page: dict) -> str:
+    """What search and plain extract serve. A page with `static_text` shows other text only in
+    a browser, which stage 1 does not use."""
+    if page.get("disclosures"):
+        raise ValueError("pages with disclosure controls are not modelled")
+    static = page.get("static_text")
+    return page["text"] if static is None else static
 
 
 class Corpus:
@@ -253,7 +289,7 @@ class Corpus:
         return [p for c in self.companies.values() for p in c["pages"] if epoch in p["epochs"]]
 
     def page_texts(self, url, epoch=0):
-        return [p["text"] for p in self.pages(epoch) if p["url"] == url]
+        return [served_prose(p) for p in self.pages(epoch) if p["url"] == url]
 
     def evidence(self, domain, epoch=0, research=True):
         """{field: {value: [(url, sentence, via)]}} from whole sentences of every searchable
@@ -262,7 +298,7 @@ class Corpus:
         for page in self.pages(epoch):
             if not page.get("searchable", True):
                 continue
-            for sentence in sentences(page["text"]):
+            for sentence in sentences(served_prose(page)):
                 if len(collapse(sentence)) > 500:
                     continue
                 for field in FIELDS:
@@ -271,8 +307,9 @@ class Corpus:
                         found[field].setdefault(value, []).append((page["url"], sentence, "search"))
         claims = self.companies[domain].get("research", {}).get("nimble", {}).get(str(epoch), [])
         for claim in claims if research else []:
-            if supports(claim["excerpt"], claim["field"], claim["value"], domain):
-                found[claim["field"]].setdefault(claim["value"], []).append(
+            value = claim_value(claim["field"], claim["value"])
+            if value is not None and supports(claim["excerpt"], claim["field"], value, domain):
+                found[claim["field"]].setdefault(value, []).append(
                     (claim["url"], claim["excerpt"], "research"))
         return found
 
@@ -303,6 +340,8 @@ def citation_problems(corpus, calls, domain, field, value, citation, epochs=(0,)
         bad.append(f"excerpt does not support {field}={value!r} by Appendix A")
     # A fragment of a sentence can drop a negation or a second value (e.g. a cut snippet).
     holders = [s for t in texts for line in [t] for s in sentences(line) if wanted in collapse(s)]
+    if not holders and any(wanted in collapse(t) for t in texts):
+        bad.append("excerpt crosses a line break or sentence boundary of the page (S1-181)")
     if holders and not any(supports(s, field, value, domain) for s in holders):
         bad.append(f"cut sentence: the page's whole sentence does not support the value: {holders[0]!r}")
     return bad

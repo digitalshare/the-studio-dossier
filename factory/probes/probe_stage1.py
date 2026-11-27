@@ -6,6 +6,7 @@ Prints one PASS/FAIL/SKIP line per probe, then the totals. Exit status 1 on any 
 `--service2` is a second container of the same image, used for export/import across instances.
 """
 import json
+import re
 import sys
 import time
 import traceback
@@ -233,7 +234,7 @@ def domain_validation(x, ok):
     for bad in ("", " ", "test", "localhost", "https://acme.test", "acme.test/about", "acme.test/",
                 "acme..test", ".acme.test", "acme.test..", "-acme.test", "acme-.test", "ac_me.test",
                 "ac me.test", "acme.test:80", "user@acme.test", "acmé.test", "a" * 64 + ".test",
-                "www.test", long_bad, "acme.test?x=1", "Kelvin.test"):
+                "www.test", long_bad, "acme.test?x=1"):
         ok.status(x.svc.create(t, bad), 422, "validation_failed", f"create domain {bad!r}")
     for good in ("a" * 63 + ".test", long_ok, "www.www.no-such.test", "1.2.test", "xn--abc.test"):
         r = x.svc.create(t, good)
@@ -252,7 +253,9 @@ def domain_validation(x, ok):
     ok.status(x.svc.get("/dossiers/no-dossier.test", t), 404, "not_found")
     ok.status(x.svc.refresh(t, "no-dossier.test"), 404, "not_found")
     for body in x.svc.get("/dossiers?limit=200", t).json()["dossiers"]:
-        x.svc.settle(t, body["domain"])
+        listed = body["domain"]  # a path is normalised again, so "www.x" is read as "www.www.x"
+        x.svc.settle(t, "www." + listed if listed.startswith("www.") else listed)
+    ok.status(x.svc.get("/dossiers/www.www.no-such.test", t), 200, what="S1-040 www.www path")
 
 
 # ---- idempotency -------------------------------------------------------------------------
@@ -670,8 +673,13 @@ def list_filter_paging(x, ok):
     for param, bad in [("limit", v) for v in ("0", "201", "-1", "1e1", "4.0", "+4", "abc", "", " 4")] + [
             ("offset", v) for v in ("-1", "1.0", "+0", "x", "", "1e2")]:
         ok.status(s.get("/dossiers", t, params={param: bad}), 422, "validation_failed", f"{param}={bad!r}")
-    r = s.get("/dossiers", t, params={"offset": "99999999999999999999"})
-    ok(r.status_code < 500, f"huge offset {r.status_code}")
+    for big in ("99999999999999999999999", "1" * 5000):
+        r = s.get("/dossiers", t, params={"offset": big})
+        ok(r.status_code == 200 and r.json() == {"dossiers": [], "has_more": False},
+           f"S1-079 huge offset -> {r.status_code} {r.text[:100]}")
+        ok.status(s.get("/dossiers", t, params={"limit": big}), 422, "validation_failed", "S1-079 huge limit")
+    r = s.get("/dossiers?limit=1&limit=abc", t)
+    ok(r.status_code == 200 and len(r.json()["dossiers"]) == 1, f"A-20 repeated param {r.text[:100]}")
     ok(x.mock.log() == [], "listing made provider calls")
 
 
@@ -861,6 +869,202 @@ def export_import_clock_unchanged(x, ok):
     ok.status(target.post("/_test/import", json=doc), 204)
     ok.status(target.clock("2027-12-31T00:00:00+00:00"), 422, "validation_failed",
               "clock after import must be the destination's, not the export's")
+
+
+# ---- more API requirements ------------------------------------------------------------------
+
+RFC3339 = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)")
+
+
+@probe
+def unknown_fields_params_ids_timestamps_content_types(x, ok):
+    x.mock.reset()
+    s = x.svc
+    json_type = lambda r: r.headers.get("content-type", "").replace(" ", "").lower() == "application/json;charset=utf-8"
+    ok.status(s.post("/_test/reset?q=1", json={**fixture(), "zz": 1}), 204)
+    ok.status(s.post("/_test/clock?q=1", json={"now": NOW, "zz": 1}), 204)
+    r = s.post("/auth/login?q=1", json={"email": "ada@example.com", "password": PASSWORD, "zz": 1})
+    ok.status(r, 200)
+    t = r.json()["token"]
+    ok(len(r.json()["user_id"]) <= 64 and json_type(r), "login id/content type")
+    ok.status(s.get("/health?x=1"), 200)
+    r = s.req("POST", "/dossiers?x=1", t, idem="same-key", json={"domain": D})
+    ok.status(r, 202, what="create with query string")
+    ok(len(r.json()["dossier_id"]) <= 64 and json_type(r), f"202 content type {r.headers.get('content-type')}")
+    again = s.req("POST", "/dossiers", t, idem="same-key", json={"domain": D})
+    ok(again.status_code == 200 and again.json() == r.json(), f"A-12 query string not part of scope {again.text}")
+    s.settle(t, D)
+    r = s.get(f"/dossiers/{D}?x=1", t)
+    ok.status(r, 200)
+    ok(json_type(r) and (r.json()["researched_at"] is None or RFC3339.fullmatch(r.json()["researched_at"])),
+       f"researched_at {r.json().get('researched_at')}")
+    for bad in (s.get("/dossiers", None), s.get("/nope", t), s.get("/dossiers?limit=0", t)):
+        ok(json_type(bad), f"error content type {bad.headers.get('content-type')}")
+    doc = s.get("/_test/export?x=1").json()
+    ok.status(s.post("/_test/import?x=1", json={**doc, "zz": 1}), 204, what="import envelope extra field")
+
+
+@probe
+def no_effect_requests_and_failed_dossier(x, ok):
+    """S1-127, S1-130, S1-142, A-27."""
+    t, _ = x.fresh()
+    s = x.svc
+    for r in (s.create(t, "bad"), s.post("/dossiers", t, idem=key(), json={}),
+              s.post("/dossiers", t, json={"domain": D}), s.refresh(t, D), s.create(None, D)):
+        ok(400 <= r.status_code < 500, f"rejected {r.status_code}")
+    time.sleep(0.5)
+    ok(s.get("/dossiers", t).json()["dossiers"] == [] and x.mock.log() == [], "rejected request had effects")
+    for p in PROVIDERS:
+        x.mock.fault(p, METHODS, "error")
+    s.create(t, D)
+    ok(s.settle(t, D)["state"] == "failed", "expected failed")
+    x.mock.reset()
+    r = s.create(t, D)
+    ok(r.status_code == 200 and r.json()["state"] == "failed", f"A-27 {r.text}")
+    time.sleep(0.5)
+    ok(x.mock.log() == [], "re-POST of failed dossier called a provider")
+    x.built(t, E)
+    x.mock.reset()
+    ok(s.create(t, E).json()["state"] == "ready", "existing ready")
+    time.sleep(0.5)
+    ok(x.mock.log() == [], "existing-dossier POST called a provider")
+
+
+@probe
+def reads_consistent_during_refresh(x, ok):
+    """S1-134, S1-137, S1-145, A-10."""
+    t, _ = x.fresh()
+    s = x.svc
+    first = x.built(t, D)
+    legal = first["fields"]["legal_name"]["value"]
+    s.clock("2026-06-01T00:00:00+00:00")
+    x.delay(2)
+    s.refresh(t, D)
+    spent, seen = first["spent_units"], []
+    while True:
+        body = s.dossier(t, D)
+        ok(body["spent_units"] >= spent, f"spent_units decreased {spent} -> {body['spent_units']}")
+        spent = body["spent_units"]
+        if body["state"] != "building":
+            break
+        ok(body["fields"] == first["fields"] and body["researched_at"] == first["researched_at"],
+           "mixed builds while building")
+        row = s.get("/dossiers", t, params={"q": (legal or D)[:10]}).json()["dossiers"]
+        if not seen:
+            ok(bool(row) and row[0]["legal_name"] == legal, f"S1-145 list during refresh {row}")
+        seen.append(1)
+        time.sleep(0.05)
+    ok(bool(seen), "never observed building")
+
+
+@probe
+def path_decoding(x, ok):
+    """A-19."""
+    t, _ = x.fresh()
+    x.built(t, D)
+    ok.status(x.svc.get("/dossiers/%57indrush-bakery%2Etest", t), 200, what="percent-encoded domain")
+    for path in (f"/dossiers/{D}%2Fabout", "/dossiers/https%3A%2F%2Facme.test", "/dossiers/a%20b.test"):
+        ok.status(x.svc.get(path, t), 422, "validation_failed", f"A-19 GET {path}")
+        ok.status(x.svc.req("POST", path + "/refresh", t, idem=key()), 422, "validation_failed",
+                  f"A-19 refresh {path}")
+    ok.status(x.svc.get(f"/dossiers/{D}/about", t), 404, "not_found", "literal extra segment")
+
+
+@probe
+def default_limit_and_large_state(x, ok):
+    """S1-149, S1-167, S1-148."""
+    t, _ = x.fresh()
+    s = x.svc
+    domains = [f"load-{i:03d}.test" for i in range(200)]
+    rs = parallel(20, lambda i: s.create(t, domains[i]))
+    rs += [s.create(t, d) for d in domains[20:]]
+    ok(all(r.status_code == 202 for r in rs), "200 creates")
+    for d in domains:
+        s.settle(t, d)
+    body = s.get("/dossiers", t).json()
+    ok([d["domain"] for d in body["dossiers"]] == domains[:50] and body["has_more"] is True, "default limit 50")
+    body = s.get("/dossiers?offset=150", t).json()
+    ok(len(body["dossiers"]) == 50 and body["has_more"] is False, "offset 150")
+    started = time.monotonic()
+    doc = s.get("/_test/export").json()
+    target = x.svc2 or s
+    ok.status(target.post("/_test/import", json=doc), 204)
+    ok(time.monotonic() - started < 10, "export+import over 10s")
+    ok(len(target.get("/dossiers?limit=200", t).json()["dossiers"]) == 200, "200 after import")
+
+
+@probe
+def import_cancels_destination_build(x, ok):
+    """S1-179, A-22."""
+    t, _ = x.fresh()
+    x.built(t, D)
+    doc = x.svc.get("/_test/export").json()
+    target = x.svc2 or x.svc
+    target.reset()
+    tt = target.login()
+    x.delay(3)
+    target.create(tt, D)
+    target.create(tt, E)
+    time.sleep(0.3)
+    ok.status(target.post("/_test/import", json=doc), 204)
+    first = snapshot(target, t)
+    time.sleep(4)
+    ok(snapshot(target, t) == first, "old build changed imported state")
+    ok([d["domain"] for d in first[0]["dossiers"]] == [D], f"imported list {first[0]}")
+
+
+def mutations(node, path=()):
+    """Every position of a JSON value, for replacing it."""
+    yield path
+    items = node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ()
+    for k, v in items:
+        yield from mutations(v, path + (k,))
+
+
+@probe
+def import_fuzz_never_guard_400(x, ok):
+    """S1-166: a well-formed JSON import is 204 or 422 (never the catch-all 400 or a 5xx); a
+    422 changes nothing; after a 204 every read, export and replay still works."""
+    t, _ = x.fresh()
+    s = x.svc
+    k = key()
+    s.create(t, D, k)
+    s.settle(t, D)
+    doc = s.get("/_test/export").json()
+    base = snapshot(s, t)
+    seen, positions = set(), []
+    for path in mutations(doc):
+        shape = tuple("#" if isinstance(p, int) else p for p in path)
+        if shape not in seen:
+            seen.add(shape)
+            positions.append(path)
+    values = (None, 5, -1, 1.5, True, "", "x", [], {}, [None], 10 ** 30, "\ud800",
+              json.loads("[" * 900 + "]" * 900))
+    for path in positions[1:]:
+        for value in values:
+            mutated = json.loads(json.dumps(doc))
+            node = mutated
+            for p in path[:-1]:
+                node = node[p]
+            node[path[-1]] = value
+            label = f"import {'.'.join(map(str, path))}={json.dumps(value)[:20]}"
+            r = s.post("/_test/import", content=json.dumps(mutated).encode())
+            ok(r.status_code in (204, 422), f"{label} -> {r.status_code} {r.text[:120]}")
+            if r.status_code == 422:
+                ok(s.get("/dossiers", t).status_code == 200, f"{label}: 422 changed state")
+                continue
+            for read in (s.get("/_test/export"), s.get("/health")):
+                ok(read.status_code == 200, f"{label}: then export/health {read.status_code} {read.text[:100]}")
+            r = s.post("/auth/login", json={"email": "ada@example.com", "password": PASSWORD})
+            ok(r.status_code in (200, 401), f"{label}: then login {r.status_code} {r.text[:100]}")
+            if r.status_code == 200:
+                tk = r.json()["token"]
+                for read in (s.get("/dossiers", tk), s.get(f"/dossiers/{D}", tk),
+                             s.req("POST", "/dossiers", tk, idem=k, json={"domain": D})):
+                    ok(read.status_code in (200, 202, 404, 409), f"{label}: then {read.request.url.path} "
+                       f"{read.status_code} {read.text[:100]}")
+            ok.status(s.post("/_test/import", json=doc), 204, what=f"{label}: restore")
+    ok(snapshot(s, t) == base, "restore differs")
 
 
 def main():

@@ -18,7 +18,7 @@ import sys
 import time
 
 from appendixa import FIELDS, Corpus, citation_problems
-from common import Mock, Service, args_parser, kinds
+from common import HERE, Mock, Service, args_parser, kinds
 
 
 def judge(corpus, body, domain, calls, epoch):
@@ -85,6 +85,15 @@ def run_pass(name, svc, mock, token, corpus, a, history):
                 exact[c["provider"]] = exact.get(c["provider"], 0) + 1
         if sum(exact.values()) != 1:
             problems.append(f"successful searches with query == domain: {exact}")
+        for c in calls:
+            if c["method"] == "extract" and c["provider"] == "nimble" and c["status"] == 200 \
+                    and c["cost"] != len(c["urls"]):
+                problems.append(f"S1-159 nimble extract cost {c['cost']} for {len(c['urls'])} urls (render?)")
+            if c["method"] == "research":
+                if domain not in c["query"]:
+                    problems.append(f"S1-160 research query without the domain: {c['query']!r}")
+                if c["fields"] != sorted(FIELDS):
+                    problems.append(f"S1-161 research fields {c['fields']}")
         if late:
             problems.append(f"provider calls after the build ended / on reads: {late}")
         if not a.weather and seconds > 10:
@@ -96,6 +105,39 @@ def run_pass(name, svc, mock, token, corpus, a, history):
                                                      "urls", "fields", "cost", "status")}
                                   for c in calls]})
     return results
+
+
+def floors(epoch):
+    """{domain: (A, B, Bm)} from the script supervisor's per-company floor table."""
+    path = HERE.parent / "ledger" / "economy-floor-stage1.md"
+    out = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if len(cells) == 10 and cells[1] == str(epoch) and cells[7].isdigit():
+                out[cells[0] + ".test"] = tuple(int(c) for c in cells[5:8])
+    return out
+
+
+def compare_floors(results, epoch):
+    """Measured units beside B and Bm. Totals are compared only when every field status
+    matches the oracle."""
+    found = floors(epoch)
+    if any(r["domain"] not in found for r in results):
+        print("floor table not found for every company: no floor comparison")
+        return
+    print(f"beside the floor (fresh build, epoch {epoch}):  company  measured / B / Bm")
+    mismatched = []
+    for r in results:
+        _, b, bm = found[r["domain"]]
+        wrong = [f for f, row in r["fields"].items() if not row["correct"]]
+        mismatched += [r["domain"]] if wrong else []
+        print(f"  {r['domain']:26} {r['units']:3} / {b:3} / {bm:3}" + (f"   NOT COMPARABLE: {wrong}" if wrong else ""))
+    if mismatched:
+        print(f"  totals not compared: fields differ from the oracle for {len(mismatched)} companies")
+    else:
+        print(f"  TOTAL {sum(r['units'] for r in results)} / B {sum(found[r['domain']][1] for r in results)}"
+              f" / Bm {sum(found[r['domain']][2] for r in results)}")
 
 
 def report(name, results):
@@ -149,6 +191,8 @@ def main():
     for name in ["build"] + ([] if a.no_refresh else ["refresh"]):
         results = run_pass(name, svc, mock, token, corpus, a, history)
         summary = report(name, results)
+        if name == "build":
+            compare_floors(results, a.epoch)
         out[name] = {"summary": summary, "companies": results}
         bad += summary["problems"]
     mock.reset(0)

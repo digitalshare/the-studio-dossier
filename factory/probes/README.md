@@ -26,5 +26,28 @@ python meter.py [--weather] [--epoch 1] [--json NEW_FILE]   # economy meter: bui
 python probe_stage1.py --service2 http://127.0.0.1:18482 [-k NAME] [--slow]
 ```
 
-Both exit non-zero on any failure. Not covered here yet: corpus probes on scratch companies
-(Appendix A and evidence-reach ledger ids), live-endpoint timing and dropped connections.
+Both exit non-zero on any failure. The meter also prints each company beside the floors B and
+Bm of `../ledger/economy-floor-stage1.md`.
+
+Corpus probes (one invented company per ledger case; needs a mock of its own):
+
+```sh
+python cp_corpus.py gen NEW_DIR          # refuses if appendixa.py disagrees with any case
+docker run -d --name editor-web-cp --network editor-net -e MOCK_ADMIN_TOKEN=editor-admin \
+  -v "NEW_DIR:/data/corpus:ro" -p 127.0.0.1:18490:8080 editor-mockweb
+# start a service on 18491 with its provider base URLs pointing at editor-web-cp
+python cp_corpus.py run NEW_DIR --service http://127.0.0.1:18491 --mock http://127.0.0.1:18490
+```
+
+Dropped, refused and never-answered calls (S1-122, 124, 155, 156); starts its own containers:
+
+```sh
+python probe_drop.py IMAGE [--slow]
+```
+
+`fake_engine.py` is a test double, never part of the product: it plugs into `create_app(engine)`
+so the API layer could be checked with ready builds while the research engine was a placeholder.
+In a scratch folder holding a copy of it, with this Dockerfile (`FROM editor-dossier:REV`,
+`COPY fake_engine.py /app/`, `ENV PYTHONPATH=/app`, `CMD ["python","/app/fake_engine.py"]`),
+build and run it with `NIMBLE_BASE_URL` pointing at the mock. Probes that judge research results
+(`partial_faults`, `slow_calls`, `many_builds`, `unknown_company`) do not apply to it.
