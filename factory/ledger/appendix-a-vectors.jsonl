@@ -1,0 +1,233 @@
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics\nwas founded in 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-181", "S1-186", "S1-192"], "why": "Excerpt rule: whitespace runs, a line break included, are written as one space before the single-sentence test, so this excerpt string is one sentence. On a page the same text is two lines (S1-181) and is never produced as a candidate."}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014. It makes arms.", "expected": {"founded_year": null}, "ids": ["S1-182", "S1-186"], "why": "two sentences, so not a single sentence"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014! Great.", "expected": {"founded_year": null}, "ids": ["S1-182"], "why": "! followed by whitespace ends a sentence"}
+{"domain": "acme-robotics.test", "excerpt": "Is Acme Robotics based in Lisbon? Yes.", "expected": {"hq_city": null}, "ids": ["S1-182"], "why": "? followed by whitespace ends a sentence"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was \"founded in 2014.\" Today it grows.", "expected": {"founded_year": null}, "ids": ["S1-182"], "why": "a closing quote stays with the sentence and whitespace after it ends it"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics (founded in 2014.) Robots follow.", "expected": {"founded_year": null}, "ids": ["S1-182"], "why": "a closing parenthesis stays with the sentence"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014.”", "expected": {"founded_year": 2014}, "ids": ["S1-182", "S1-186"], "why": "closer at the end of the text: still one sentence"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014 and runs v2.5 software.", "expected": {"founded_year": 2014}, "ids": ["S1-182"], "why": "a period with no whitespace after it does not end a sentence"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is registered as Acme Robotics, Inc. in Delaware.", "expected": {"legal_name": "Acme Robotics, Inc."}, "ids": ["S1-183", "S1-208", "S1-228"], "why": "Inc. does not end the sentence"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014 as Acme Robotics, Inc. It moved in 2019.", "expected": {"founded_year": null}, "ids": ["S1-183", "S1-185"], "why": "one sentence because of Inc., so two years are rivals"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics S.A. today.", "expected": {"legal_name": "Acme Robotics S.A."}, "ids": ["S1-183", "S1-210"], "why": "S.A. does not end the sentence"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics, Inc.) and it is final.", "expected": {"legal_name": "Acme Robotics, Inc."}, "ids": ["S1-183"], "why": "the suffix exception holds even before a closer"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics a.s. in Prague.", "expected": {"legal_name": "Acme Robotics a.s."}, "ids": ["S1-183", "S1-210"], "why": "a.s. as a whole word does not end the sentence"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014 in rural areas. It grew.", "expected": {"founded_year": null}, "ids": ["S1-184"], "why": "'areas.' is not the whole word a.s., so the sentence ends"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014 by Acme inc. It grew.", "expected": {"founded_year": null}, "ids": ["S1-184"], "why": "lowercase inc. is not the suffix, so the sentence ends"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014 as Acme Robotics Ltd. It grew.", "expected": {"founded_year": null}, "ids": ["S1-184"], "why": "the suffix Ltd has no dot, so 'Ltd.' ends the sentence"}
+{"domain": "acme-robotics.test", "excerpt": "   Acme Robotics was founded in 2014.   ", "expected": {"founded_year": 2014}, "ids": ["S1-186"], "why": "surrounding whitespace is dropped"}
+{"domain": "acme-robotics.test", "excerpt": "The firm was founded in 2014.", "expected": {"founded_year": null}, "ids": ["S1-187"], "why": "the company is not named"}
+{"domain": "acme-robotics.test", "excerpt": "Acme-Robotics was founded in 2014.", "expected": {"founded_year": null}, "ids": ["S1-188"], "why": "the name has a space; the domain is absent"}
+{"domain": "x-ray-labs.test", "excerpt": "X Ray Labs was founded in 2001.", "expected": {"founded_year": 2001}, "ids": ["S1-188"], "why": "each hyphen of the first label reads as a space"}
+{"domain": "acme-robotics.test", "excerpt": "acme-robotics.test was founded in 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-189"], "why": "the domain names the company"}
+{"domain": "acme-robotics.test", "excerpt": "ACME ROBOTICS was FOUNDED in 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-190"], "why": "matching ignores case"}
+{"domain": "acme-robotics.test", "excerpt": "AcmeRobotics was founded in 2014.", "expected": {"founded_year": null}, "ids": ["S1-188", "S1-191"], "why": "not the name"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics2 was founded in 2014.", "expected": {"founded_year": null}, "ids": ["S1-191"], "why": "a digit directly after the name"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is unfounded since 2014.", "expected": {"founded_year": null}, "ids": ["S1-191"], "why": "phrase inside a word"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was co-founded in 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-191"], "why": "a hyphen is neither letter nor digit"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics’s staff of 40 meets weekly.", "expected": {"headcount_range": "11-50"}, "ids": ["S1-191", "S1-203"], "why": "an apostrophe after the name is allowed"}
+{"domain": "acme-robotics.test", "excerpt": "Éacme Robotics was founded in 2014.", "expected": {"founded_year": null}, "ids": ["S1-191", "S1-205"], "why": "a non-ASCII letter before the name blocks the match"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based  in Lisbon.", "expected": {"hq_city": "Lisbon"}, "ids": ["S1-192"], "why": "the run of spaces collapses to one space"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based-in Lisbon.", "expected": {"hq_city": null}, "ids": ["S1-192"], "why": "a phrase space is not matched by a hyphen"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics opened a sales office in Porto.", "expected": {"hq_city": null}, "ids": ["S1-193"], "why": "no statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics in talks to report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: in talks to"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics plans to report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: plans to"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics planning to report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: planning to"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics wants to report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: wants to"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics expects to report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: expects to"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics hopes to report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: hopes to"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics aims to report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: aims to"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics seeking report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: seeking"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics could report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: could"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics would report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: would"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics might report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: might"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics reportedly report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: reportedly"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics rumoured report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: rumoured"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics former report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: former"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics formerly report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: formerly"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics will become report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: will become"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics not report that it raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-194"], "why": "negating phrase: not"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics Could have raised $12M.", "expected": {"funding_total": null}, "ids": ["S1-190", "S1-194"], "why": "negators ignore case"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics, a notable maker, was founded in 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-195"], "why": "'notable' is not the word 'not'"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics cannot hide that it was founded in 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-195"], "why": "'cannot' is one word"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics, a not-for-profit, was founded in 2014.", "expected": {"founded_year": null}, "ids": ["S1-195"], "why": "'not' bounded by space and hyphen is a whole word"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014 and has no office in Mightville.", "expected": {"founded_year": 2014}, "ids": ["S1-195"], "why": "'Mightville' is not 'might'"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics, founded in 2014, opened a lab in 2019.", "expected": {"founded_year": null}, "ids": ["S1-196"], "why": "rival years"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12M in funding at a $90M valuation.", "expected": {"funding_total": null}, "ids": ["S1-196", "S1-223"], "why": "rival amounts"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12M, or 12 million dollars, in funding.", "expected": {"funding_total": 12000000}, "ids": ["S1-197", "S1-224"], "why": "equal values agree"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics, founded in 2014, employs 120 people.", "expected": {"founded_year": 2014, "headcount_range": null}, "ids": ["S1-196", "S1-221"], "why": "120 is not four digits, so the year stands; 2014 is a rival headcount number"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics GmbH.", "expected": {"legal_name": "Acme Robotics GmbH"}, "ids": ["S1-199"], "why": "statement phrase: legal name"}
+{"domain": "acme-robotics.test", "excerpt": "The registered name is Acme Robotics GmbH.", "expected": {"legal_name": "Acme Robotics GmbH"}, "ids": ["S1-199"], "why": "statement phrase: registered name"}
+{"domain": "acme-robotics.test", "excerpt": "The registered company is Acme Robotics GmbH.", "expected": {"legal_name": "Acme Robotics GmbH"}, "ids": ["S1-199"], "why": "statement phrase: registered company"}
+{"domain": "acme-robotics.test", "excerpt": "The legal entity is Acme Robotics GmbH.", "expected": {"legal_name": "Acme Robotics GmbH"}, "ids": ["S1-199"], "why": "statement phrase: legal entity"}
+{"domain": "acme-robotics.test", "excerpt": "The name of record is Acme Robotics GmbH.", "expected": {"legal_name": "Acme Robotics GmbH"}, "ids": ["S1-199"], "why": "statement phrase: name of record"}
+{"domain": "acme-robotics.test", "excerpt": "The firm is registered as Acme Robotics GmbH.", "expected": {"legal_name": "Acme Robotics GmbH"}, "ids": ["S1-199"], "why": "statement phrase: registered as"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics GmbH makes arms.", "expected": {"legal_name": null}, "ids": ["S1-193", "S1-199"], "why": "a legal-name format without a statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has its headquartered in Lisbon.", "expected": {"hq_city": "Lisbon"}, "ids": ["S1-200", "S1-212"], "why": "statement phrase: headquartered in"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has its headquarters in Lisbon.", "expected": {"hq_city": "Lisbon"}, "ids": ["S1-200", "S1-212"], "why": "statement phrase: headquarters in"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has its head office in Lisbon.", "expected": {"hq_city": "Lisbon"}, "ids": ["S1-200", "S1-212"], "why": "statement phrase: head office in"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has its based in Lisbon.", "expected": {"hq_city": "Lisbon"}, "ids": ["S1-200", "S1-212"], "why": "statement phrase: based in"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has its registered office in Lisbon.", "expected": {"hq_city": "Lisbon"}, "ids": ["S1-200", "S1-212"], "why": "statement phrase: registered office in"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has its registered seat in Lisbon.", "expected": {"hq_city": "Lisbon"}, "ids": ["S1-200", "S1-212"], "why": "statement phrase: registered seat in"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics said its chief executive officer is Dana Ruiz.", "expected": {"ceo": "Dana Ruiz"}, "ids": ["S1-201", "S1-216"], "why": "statement phrase: chief executive officer"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics said its chief executive is Dana Ruiz.", "expected": {"ceo": "Dana Ruiz"}, "ids": ["S1-201", "S1-216"], "why": "statement phrase: chief executive"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics said its CEO is Dana Ruiz.", "expected": {"ceo": "Dana Ruiz"}, "ids": ["S1-201", "S1-216"], "why": "statement phrase: CEO"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics met two CEOs, including Dana Ruiz.", "expected": {"ceo": null}, "ids": ["S1-201"], "why": "'CEOs' is not the whole word CEO"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-202"], "why": "statement phrase: founded"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was established in 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-202"], "why": "statement phrase: established"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was incorporated in 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-202"], "why": "statement phrase: incorporated"}
+{"domain": "acme-robotics.test", "excerpt": "The founding of Acme Robotics dates to 2014.", "expected": {"founded_year": 2014}, "ids": ["S1-202"], "why": "statement phrase: founding"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics employs 120 engineers.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-203"], "why": "headcount statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 120 employees.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-203"], "why": "headcount statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has a staff of 120.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-203"], "why": "headcount statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 120 people.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-203"], "why": "headcount statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics reports a headcount of 120.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-203"], "why": "headcount statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has a workforce of 120.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-203"], "why": "headcount statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics employed 120 engineers.", "expected": {"headcount_range": null}, "ids": ["S1-203"], "why": "'employed' is not a listed phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $5M.", "expected": {"funding_total": 5000000}, "ids": ["S1-204"], "why": "funding statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics secured $5M in funding.", "expected": {"funding_total": 5000000}, "ids": ["S1-204"], "why": "funding statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics saw $5M invested.", "expected": {"funding_total": 5000000}, "ids": ["S1-204"], "why": "funding statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics took an investment of $5M.", "expected": {"funding_total": 5000000}, "ids": ["S1-204"], "why": "funding statement phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raises $5M.", "expected": {"funding_total": null}, "ids": ["S1-204"], "why": "'raises' is not a listed phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based in Zürich.", "expected": {"hq_city": "Zürich"}, "ids": ["S1-205"], "why": "non-ASCII lowercase letters"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based in Łódź.", "expected": {"hq_city": "Łódź"}, "ids": ["S1-205"], "why": "non-ASCII capital and lowercase letters"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics' chief executive is Jürgen Müller.", "expected": {"ceo": "Jürgen Müller"}, "ids": ["S1-205", "S1-215"], "why": "non-ASCII capitalised words"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based in ZURICH.", "expected": {"hq_city": null}, "ids": ["S1-205"], "why": "an uppercase word is not a capitalised word"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based in McAllen.", "expected": {"hq_city": null}, "ids": ["S1-205"], "why": "an inner capital means it is not a capitalised word"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics AI GmbH.", "expected": {"legal_name": "Acme Robotics AI GmbH"}, "ids": ["S1-206", "S1-208"], "why": "an uppercase word is allowed inside a legal name"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Holdings, GmbH.", "expected": {"legal_name": "Acme Robotics Holdings, GmbH"}, "ids": ["S1-208", "S1-228"], "why": "optional comma, kept as written"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics of Texas Inc. today.", "expected": {"legal_name": null}, "ids": ["S1-208"], "why": "a lowercase word breaks the format"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name of acme-robotics.test is acme-robotics.test Holdings Ltd today.", "expected": {"legal_name": "acme-robotics.test Holdings Ltd"}, "ids": ["S1-208", "S1-189"], "why": "the text may start with the domain; the first domain occurrence has no suffix after it"}
+{"domain": "acme-robotics.test", "excerpt": "The registered name is Acme Robotics AB Holding Ltd.", "expected": {"legal_name": "Acme Robotics AB"}, "ids": ["S1-209"], "why": "the shortest text from one start counts"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Pty Ltd.", "expected": {"legal_name": "Acme Robotics Pty Ltd"}, "ids": ["S1-209", "S1-210"], "why": "Pty is a word and Pty Ltd is a suffix; same text"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Inc. and the registered name is Acme Robotics LLC.", "expected": {"legal_name": null}, "ids": ["S1-196", "S1-208"], "why": "two different legal names"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Inc. for all contracts.", "expected": {"legal_name": "Acme Robotics Inc."}, "ids": ["S1-210", "S1-211"], "why": "suffix Inc."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Corp. for all contracts.", "expected": {"legal_name": "Acme Robotics Corp."}, "ids": ["S1-210", "S1-211"], "why": "suffix Corp."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics LLC for all contracts.", "expected": {"legal_name": "Acme Robotics LLC"}, "ids": ["S1-210", "S1-211"], "why": "suffix LLC"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics LLP for all contracts.", "expected": {"legal_name": "Acme Robotics LLP"}, "ids": ["S1-210", "S1-211"], "why": "suffix LLP"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics L.P. for all contracts.", "expected": {"legal_name": "Acme Robotics L.P."}, "ids": ["S1-210", "S1-211"], "why": "suffix L.P."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Ltd for all contracts.", "expected": {"legal_name": "Acme Robotics Ltd"}, "ids": ["S1-210", "S1-211"], "why": "suffix Ltd"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Limited for all contracts.", "expected": {"legal_name": "Acme Robotics Limited"}, "ids": ["S1-210", "S1-211"], "why": "suffix Limited"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Pty Ltd for all contracts.", "expected": {"legal_name": "Acme Robotics Pty Ltd"}, "ids": ["S1-210", "S1-211"], "why": "suffix Pty Ltd"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics plc for all contracts.", "expected": {"legal_name": "Acme Robotics plc"}, "ids": ["S1-210", "S1-211"], "why": "suffix plc"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics PLC for all contracts.", "expected": {"legal_name": "Acme Robotics PLC"}, "ids": ["S1-210", "S1-211"], "why": "suffix PLC"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics GmbH for all contracts.", "expected": {"legal_name": "Acme Robotics GmbH"}, "ids": ["S1-210", "S1-211"], "why": "suffix GmbH"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics AG for all contracts.", "expected": {"legal_name": "Acme Robotics AG"}, "ids": ["S1-210", "S1-211"], "why": "suffix AG"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics KG for all contracts.", "expected": {"legal_name": "Acme Robotics KG"}, "ids": ["S1-210", "S1-211"], "why": "suffix KG"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics SE for all contracts.", "expected": {"legal_name": "Acme Robotics SE"}, "ids": ["S1-210", "S1-211"], "why": "suffix SE"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics AS for all contracts.", "expected": {"legal_name": "Acme Robotics AS"}, "ids": ["S1-210", "S1-211"], "why": "suffix AS"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics A/S for all contracts.", "expected": {"legal_name": "Acme Robotics A/S"}, "ids": ["S1-210", "S1-211"], "why": "suffix A/S"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics ASA for all contracts.", "expected": {"legal_name": "Acme Robotics ASA"}, "ids": ["S1-210", "S1-211"], "why": "suffix ASA"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics AB for all contracts.", "expected": {"legal_name": "Acme Robotics AB"}, "ids": ["S1-210", "S1-211"], "why": "suffix AB"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Oy for all contracts.", "expected": {"legal_name": "Acme Robotics Oy"}, "ids": ["S1-210", "S1-211"], "why": "suffix Oy"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Oyj for all contracts.", "expected": {"legal_name": "Acme Robotics Oyj"}, "ids": ["S1-210", "S1-211"], "why": "suffix Oyj"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics B.V. for all contracts.", "expected": {"legal_name": "Acme Robotics B.V."}, "ids": ["S1-210", "S1-211"], "why": "suffix B.V."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics N.V. for all contracts.", "expected": {"legal_name": "Acme Robotics N.V."}, "ids": ["S1-210", "S1-211"], "why": "suffix N.V."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics S.A. for all contracts.", "expected": {"legal_name": "Acme Robotics S.A."}, "ids": ["S1-210", "S1-211"], "why": "suffix S.A."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics S.A.S. for all contracts.", "expected": {"legal_name": "Acme Robotics S.A.S."}, "ids": ["S1-210", "S1-211"], "why": "suffix S.A.S."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics S.L. for all contracts.", "expected": {"legal_name": "Acme Robotics S.L."}, "ids": ["S1-210", "S1-211"], "why": "suffix S.L."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics S.r.l. for all contracts.", "expected": {"legal_name": "Acme Robotics S.r.l."}, "ids": ["S1-210", "S1-211"], "why": "suffix S.r.l."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics S.p.A. for all contracts.", "expected": {"legal_name": "Acme Robotics S.p.A."}, "ids": ["S1-210", "S1-211"], "why": "suffix S.p.A."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics s.r.o. for all contracts.", "expected": {"legal_name": "Acme Robotics s.r.o."}, "ids": ["S1-210", "S1-211"], "why": "suffix s.r.o."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics a.s. for all contracts.", "expected": {"legal_name": "Acme Robotics a.s."}, "ids": ["S1-210", "S1-211"], "why": "suffix a.s."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics K.K. for all contracts.", "expected": {"legal_name": "Acme Robotics K.K."}, "ids": ["S1-210", "S1-211"], "why": "suffix K.K."}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics INC. for all contracts.", "expected": {"legal_name": null}, "ids": ["S1-211"], "why": "INC. is not an exact suffix"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Inc for all contracts.", "expected": {"legal_name": null}, "ids": ["S1-211"], "why": "Inc is not an exact suffix"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Gmbh for all contracts.", "expected": {"legal_name": null}, "ids": ["S1-211"], "why": "Gmbh is not an exact suffix"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics ltd for all contracts.", "expected": {"legal_name": null}, "ids": ["S1-211"], "why": "ltd is not an exact suffix"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics Plc for all contracts.", "expected": {"legal_name": null}, "ids": ["S1-211"], "why": "Plc is not an exact suffix"}
+{"domain": "acme-robotics.test", "excerpt": "The legal name is Acme Robotics AGx for all contracts.", "expected": {"legal_name": null}, "ids": ["S1-211"], "why": "a letter directly after the suffix"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is headquartered in New York City, USA.", "expected": {"hq_city": "New York City"}, "ids": ["S1-213"], "why": "longest run; the comma ends it"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based in Stoke-On-Trent.", "expected": {"hq_city": "Stoke-On-Trent"}, "ids": ["S1-213"], "why": "hyphen joins capitalised words"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based in Aix-en-Provence.", "expected": {"hq_city": "Aix"}, "ids": ["S1-213"], "why": "the lowercase 'en' ends the run"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based in the city of Lisbon.", "expected": {"hq_city": null}, "ids": ["S1-212"], "why": "the place must follow directly"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based in: Lisbon.", "expected": {"hq_city": null}, "ids": ["S1-212"], "why": "exactly one space after the phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics Is Based In Lisbon.", "expected": {"hq_city": null}, "ids": ["S1-213"], "why": "'In Lisbon' sits inside the longer run 'Is Based In Lisbon', so no place name starts after the phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is headquartered in Lisbon with a team based in Porto.", "expected": {"hq_city": null}, "ids": ["S1-214", "S1-196"], "why": "two places"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics, headquartered in Lisbon, is a Lisbon firm based in Lisbon.", "expected": {"hq_city": "Lisbon"}, "ids": ["S1-214", "S1-197"], "why": "the same place twice"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics is based in Lisbon and has a depot in Porto.", "expected": {"hq_city": "Lisbon"}, "ids": ["S1-212", "S1-214"], "why": "Porto does not follow an hq phrase"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics CEO Dana Ruiz spoke.", "expected": {"ceo": "Dana Ruiz"}, "ids": ["S1-215", "S1-216"], "why": "name and phrase removed"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics CEO: Sam Ortiz.", "expected": {"ceo": "Sam Ortiz"}, "ids": ["S1-215", "S1-216"], "why": "spec example"}
+{"domain": "acme-robotics.test", "excerpt": "Dana Ruiz Chief Executive Officer of Acme Robotics spoke.", "expected": {"ceo": "Dana Ruiz"}, "ids": ["S1-216"], "why": "the removed phrase separates the words around it"}
+{"domain": "acme-robotics.test", "excerpt": "The chief executive is Dana Acme Robotics Ruiz.", "expected": {"ceo": null}, "ids": ["S1-216"], "why": "the removed company name splits Dana from Ruiz"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics CEO Mary Jane Watson spoke.", "expected": {"ceo": "Mary Jane Watson"}, "ids": ["S1-215"], "why": "three words"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics named Dana as CEO.", "expected": {"ceo": null}, "ids": ["S1-215"], "why": "one word is not a name"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics CEO Dana Maria Ruiz Ortiz spoke.", "expected": {"ceo": null}, "ids": ["S1-215"], "why": "four-word run, no sub-run is taken"}
+{"domain": "acme-robotics.test", "excerpt": "In May, Acme Robotics named Dana Ruiz chief executive.", "expected": {"ceo": null}, "ids": ["S1-217", "S1-196"], "why": "'In May' is a rival run"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics CEO Sam O'Brien spoke.", "expected": {"ceo": null}, "ids": ["S1-215", "S1-198"], "why": "O is one letter; Sam and Brien are single words"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics CEO Jean-Luc Picard spoke.", "expected": {"ceo": "Luc Picard"}, "ids": ["S1-215", "S1-198"], "why": "literal reading (A-25): the hyphen is not a single space"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics CEO Dana  Ruiz spoke.", "expected": {"ceo": "Dana Ruiz"}, "ids": ["S1-192", "S1-228"], "why": "judged and written with whitespace collapsed (A-23)"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics CEO Dana Ruiz met Sam Ortiz.", "expected": {"ceo": null}, "ids": ["S1-196", "S1-217"], "why": "two names"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 1800.", "expected": {"founded_year": 1800}, "ids": ["S1-218"], "why": "lower bound"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2099.", "expected": {"founded_year": 2099}, "ids": ["S1-218"], "why": "upper bound"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 1799.", "expected": {"founded_year": null}, "ids": ["S1-218"], "why": "below range"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2100.", "expected": {"founded_year": null}, "ids": ["S1-218"], "why": "above range"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2,014.", "expected": {"founded_year": null}, "ids": ["S1-218", "S1-207"], "why": "a comma means it is not exactly four digits"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014 with $2000.", "expected": {"founded_year": 2014}, "ids": ["S1-218", "S1-227"], "why": "$2000 is an amount"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded on 2014-03-01.", "expected": {"founded_year": 2014}, "ids": ["S1-219"], "why": "hyphens do not join digits"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in FY2014.", "expected": {"founded_year": null}, "ids": ["S1-207"], "why": "digits next to letters"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014.5 terms.", "expected": {"founded_year": null}, "ids": ["S1-207", "S1-218"], "why": "a decimal is not a four-digit number"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics employs 120 people across 2.5 floors and 0 depots.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-220"], "why": "decimals and zero are not rivals"}
+{"domain": "acme-robotics.test", "excerpt": "In 2024 Acme Robotics had 120 employees.", "expected": {"headcount_range": null}, "ids": ["S1-221"], "why": "the year is a rival value"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 120 employees, 40% remote.", "expected": {"headcount_range": null}, "ids": ["S1-221"], "why": "a percentage number is also a value"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics employs about 120 people.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-222"], "why": "spec example; 'about' changes nothing"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 51-200 employees.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-222"], "why": "both ends fall in one range"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 150-250 employees.", "expected": {"headcount_range": null}, "ids": ["S1-222"], "why": "the range spans two buckets"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 120 employees in Q3.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-207", "S1-220"], "why": "Q3 holds no number"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics employs 120 people on the 2nd floor.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-207"], "why": "2nd holds no number"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 1,20 employees.", "expected": {"headcount_range": null}, "ids": ["S1-207"], "why": "bad comma grouping"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 1,2000 employees.", "expected": {"headcount_range": null}, "ids": ["S1-207"], "why": "bad comma grouping"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics employs people using version 3.1.4 tools.", "expected": {"headcount_range": null}, "ids": ["S1-207"], "why": "digits joined twice by dots"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 1 employees.", "expected": {"headcount_range": "1-10"}, "ids": ["S1-230"], "why": "boundary 1"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 10 employees.", "expected": {"headcount_range": "1-10"}, "ids": ["S1-230"], "why": "boundary 10"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 11 employees.", "expected": {"headcount_range": "11-50"}, "ids": ["S1-230"], "why": "boundary 11"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 50 employees.", "expected": {"headcount_range": "11-50"}, "ids": ["S1-230"], "why": "boundary 50"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 51 employees.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-230"], "why": "boundary 51"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 200 employees.", "expected": {"headcount_range": "51-200"}, "ids": ["S1-230"], "why": "boundary 200"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 201 employees.", "expected": {"headcount_range": "201-500"}, "ids": ["S1-230"], "why": "boundary 201"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 500 employees.", "expected": {"headcount_range": "201-500"}, "ids": ["S1-230"], "why": "boundary 500"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 501 employees.", "expected": {"headcount_range": "501-1000"}, "ids": ["S1-230"], "why": "boundary 501"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 1,000 employees.", "expected": {"headcount_range": "501-1000"}, "ids": ["S1-230"], "why": "boundary 1,000"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 1,001 employees.", "expected": {"headcount_range": "1001-5000"}, "ids": ["S1-230"], "why": "boundary 1,001"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 5000 employees.", "expected": {"headcount_range": "1001-5000"}, "ids": ["S1-230"], "why": "boundary 5000"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 5001 employees.", "expected": {"headcount_range": "5001-10000"}, "ids": ["S1-230"], "why": "boundary 5001"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 10,000 employees.", "expected": {"headcount_range": "5001-10000"}, "ids": ["S1-230"], "why": "boundary 10,000"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 10,001 employees.", "expected": {"headcount_range": "10001+"}, "ids": ["S1-230"], "why": "boundary 10,001"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12M.", "expected": {"funding_total": 12000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $12M"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12 million.", "expected": {"funding_total": 12000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $12 million"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12.5 million.", "expected": {"funding_total": 12500000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $12.5 million"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised US$12 million.", "expected": {"funding_total": 12000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: US$12 million"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised USD 12 million.", "expected": {"funding_total": 12000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: USD 12 million"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12m.", "expected": {"funding_total": 12000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $12m"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12,000,000.", "expected": {"funding_total": 12000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $12,000,000"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $ 12 million.", "expected": {"funding_total": 12000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $ 12 million"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised USD12m.", "expected": {"funding_total": 12000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: USD12m"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $5k.", "expected": {"funding_total": 5000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $5k"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $5 thousand.", "expected": {"funding_total": 5000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $5 thousand"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $3mn.", "expected": {"funding_total": 3000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $3mn"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $1.2bn.", "expected": {"funding_total": 1200000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $1.2bn"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $2 billion.", "expected": {"funding_total": 2000000000}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $2 billion"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $750.", "expected": {"funding_total": 750}, "ids": ["S1-223", "S1-231"], "why": "amount form 1: $750"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised 12 million dollars.", "expected": {"funding_total": 12000000}, "ids": ["S1-224", "S1-231"], "why": "amount form 2: 12 million dollars"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised 12,000,000 US dollars.", "expected": {"funding_total": 12000000}, "ids": ["S1-224", "S1-231"], "why": "amount form 2: 12,000,000 US dollars"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised 500 dollars.", "expected": {"funding_total": 500}, "ids": ["S1-224", "S1-231"], "why": "amount form 2: 500 dollars"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised 3 thousand dollars.", "expected": {"funding_total": 3000}, "ids": ["S1-224", "S1-231"], "why": "amount form 2: 3 thousand dollars"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised 2 billion US dollars.", "expected": {"funding_total": 2000000000}, "ids": ["S1-224", "S1-231"], "why": "amount form 2: 2 billion US dollars"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised usd 12 MILLION.", "expected": {"funding_total": 12000000}, "ids": ["S1-225"], "why": "amounts ignore case"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised A$12M.", "expected": {"funding_total": null}, "ids": ["S1-225", "S1-226"], "why": "not an amount: A$12M"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised C$12 million.", "expected": {"funding_total": null}, "ids": ["S1-225", "S1-226"], "why": "not an amount: C$12 million"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12Mio.", "expected": {"funding_total": null}, "ids": ["S1-225", "S1-226"], "why": "not an amount: $12Mio"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12millions.", "expected": {"funding_total": null}, "ids": ["S1-225", "S1-226"], "why": "not an amount: $12millions"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised 12M dollars.", "expected": {"funding_total": null}, "ids": ["S1-225", "S1-226"], "why": "not an amount: 12M dollars"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised €12M.", "expected": {"funding_total": null}, "ids": ["S1-225", "S1-226"], "why": "not an amount: €12M"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised £12 million.", "expected": {"funding_total": null}, "ids": ["S1-225", "S1-226"], "why": "not an amount: £12 million"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised EUR 12 million.", "expected": {"funding_total": null}, "ids": ["S1-225", "S1-226"], "why": "not an amount: EUR 12 million"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised 12 million euros.", "expected": {"funding_total": null}, "ids": ["S1-225", "S1-226"], "why": "not an amount: 12 million euros"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised €10M ($11M).", "expected": {"funding_total": 11000000}, "ids": ["S1-226"], "why": "only the dollar amount is a value"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics has 120 employees after raising $12 million in funding.", "expected": {"headcount_range": "51-200", "funding_total": 12000000}, "ids": ["S1-227"], "why": "the amount is not a headcount"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was established with $1900 in funding.", "expected": {"founded_year": null, "funding_total": 1900}, "ids": ["S1-227", "S1-218"], "why": "digits inside an amount are not a year"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $1.005 billion.", "expected": {"funding_total": 1005000000}, "ids": ["S1-231"], "why": "exact decimal arithmetic"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $0.29 million.", "expected": {"funding_total": 290000}, "ids": ["S1-231"], "why": "exact decimal arithmetic"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12 bn.", "expected": {"funding_total": 12}, "ids": ["S1-231", "S1-198"], "why": "literal (A-25): spaced bn is not a scale, so the amount is $12"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $1.2345k.", "expected": {"funding_total": null}, "ids": ["S1-232"], "why": "not a whole number of dollars"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics raised $12M, a mean of $1.2345k per user, in funding.", "expected": {"funding_total": 12000000}, "ids": ["S1-232"], "why": "a non-whole amount is not a rival"}
+{"domain": "acme-robotics.test", "excerpt": "Acme Robotics was founded in 2014.", "expected": {"founded_year": 2014, "hq_city": null, "ceo": null, "headcount_range": null, "funding_total": null, "legal_name": null}, "ids": ["S1-229"], "why": "integer year; no other field is stated"}
