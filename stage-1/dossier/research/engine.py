@@ -102,7 +102,10 @@ class Settings:
 
 SNIPPET_LENGTH = 300  # a lite snippet shows at most this much prose
 SLOW_AFTER_SECONDS = 3.0  # a build this far in before widening has slow providers
+SLOW_ANSWER = 0.5         # an answer slower than this means slow providers
 FAST_ANSWER_SECONDS = 0.5  # a search answered this quickly comes from a fast provider
+READ_RESERVE_UNITS = 10  # a slow build's phrase searches leave this much for reading
+                         # the pages they return
 MIN_DRY_ANSWERS = 2  # answered phrase searches per field before one that adds no page
                      # may end that field's widening
 
@@ -135,12 +138,24 @@ class _Build:
 
     async def run(self) -> None:
         await self._first_reads()
-        if self.settings.field_searches and self.evidence.missing():
-            await self._field_searches(self.evidence.missing())
-        if self.evidence.missing():
-            await self._read(self._best_unread(self.evidence.missing()))
-        if self.evidence.missing():
-            await self._research()
+        research = None
+        if self.evidence.missing() and self.gw.slowest_answer > SLOW_ANSWER:
+            # Slow providers: the research run, nearly always needed once a field is still
+            # missing here, starts now, beside the cheap steps, so the build fits its time.
+            research = asyncio.ensure_future(self._research())
+        try:
+            if self.settings.field_searches and self.evidence.missing():
+                await self._field_searches(self.evidence.missing())
+            if self.evidence.missing():
+                await self._read(self._best_unread(self.evidence.missing()))
+            if research is not None:
+                await research
+            elif self.evidence.missing():
+                await self._research()
+        finally:
+            if research is not None and not research.done():
+                research.cancel()
+                await asyncio.gather(research, return_exceptions=True)
         await self._widen()
 
     async def _first_reads(self) -> None:
@@ -243,12 +258,13 @@ class _Build:
             return [f"{name} {FIELD_QUERY_TERMS[field]}"]
         return [f"{name} {phrase}" for phrase in STATEMENT_PHRASES[field]]
 
-    async def _searches(self, queries: list[str]) -> list[str]:
-        """Run the queries not run yet, as many as the budget allows; the ones answered."""
+    async def _searches(self, queries: list[str], keep: int = 0) -> list[str]:
+        """Run the queries not run yet, as many as the budget allows while ``keep`` units
+        stay free for reading what they return; the ones answered."""
         chosen: list[str] = []
         for query in queries:
             if query not in self.queries and query not in chosen and self.gw.budget.can_afford(
-                    SEARCH_COST[("nimble", "lite")] * (len(chosen) + 1)):
+                    SEARCH_COST[("nimble", "lite")] * (len(chosen) + 1) + keep):
                 chosen.append(query)
         answered = await asyncio.gather(*(self._search(q) for q in chosen))
         return [q for q, ok in zip(chosen, answered) if ok]
@@ -345,17 +361,26 @@ class _Build:
         spends on phrase searches (R2)."""
         missing = self.evidence.missing
         if self._started_slow():
+            # Slow providers: the widening searches run in at most two steps, each beside a
+            # read of the pages already held (which reserves its units first, and the
+            # searches leave some for reading their own results). First the by-domain and
+            # by-name searches and the first MIN_DRY_ANSWERS phrases per field; the other
+            # phrases only if that turned up new pages naming the company. Then the blind
+            # reads.
             if missing():
-                await asyncio.gather(
-                    self._searches([q for r in (0, 1) for f in missing()
-                                    for q in self._widening_queries(r, f)]),
-                    self._read_signalled())
-            if missing():
-                # The pages already held are being read first, so phrase searches may run
-                # alongside the read of what the name searches added (reads reserve first).
+                before = set(self._unread_counted())
                 await asyncio.gather(
                     self._read_signalled(),
-                    self._searches([q for f in missing() for q in self._widening_queries(2, f)]))
+                    self._searches([q for f in missing() for q in
+                                    [*self._widening_queries(0, f), *self._widening_queries(1, f),
+                                     *self._widening_queries(2, f)[:MIN_DRY_ANSWERS]]],
+                                   keep=READ_RESERVE_UNITS))
+                if missing() and set(self._unread_counted()) - before:
+                    await asyncio.gather(
+                        self._read_signalled(),
+                        self._searches([q for f in missing()
+                                        for q in self._widening_queries(2, f)[MIN_DRY_ANSWERS:]],
+                                       keep=READ_RESERVE_UNITS))
             if missing():
                 await self._read_signalled(blind=True)
             return
@@ -426,8 +451,11 @@ class _Build:
     def _signalled(self, url: str) -> bool:
         """Ruling R-05: a returned page names the company in its URL (the domain in the host
         or path, or the name's words joined by -, _, + or %20), title or snippet."""
-        parts = urlsplit(url)
-        location = f"{parts.hostname or ''}{parts.path}".lower()
+        try:
+            parts = urlsplit(url)
+            location = f"{parts.hostname or ''}{parts.path}".lower()
+        except ValueError:  # a malformed URL: judged by its title and snippet only
+            location = ""
         if self.company.domain in location or self._url_name.search(location):
             return True
         hit = self.hits.get(url)
@@ -461,9 +489,7 @@ class WebEngine:
             # unset, the SDK uses Nimble's live endpoint.
             if os.environ.get("NIMBLE_BASE_URL") == "":
                 del os.environ["NIMBLE_BASE_URL"]
-            config: dict[str, dict[str, Any]] = {
-                # No SDK retries: every attempt is priced by the gateway (spec §9).
-                "nimble": {"max_retries": 0, "timeout": self._settings.call_timeout}}
+            config: dict[str, dict[str, Any]] = {"nimble": {"async_client": self._nimble_client()}}
             if self._tavily:
                 tavily: dict[str, Any] = {"timeout": self._settings.call_timeout}
                 if os.environ.get("TAVILY_BASE_URL"):
@@ -472,6 +498,22 @@ class WebEngine:
             self._router = AsyncWebRouter("nimble", provider_config=config,
                                           timeout_cooldown=False)
         return self._router
+
+    def _nimble_client(self) -> Any:
+        """The one Nimble SDK client every build shares: no SDK retries (every attempt is
+        priced by the gateway, spec §9), and a connection pool larger than the requests the
+        gateway lets fly at once, so no request ever waits in the pool."""
+        import httpx
+        from nimble_python import AsyncNimble, DefaultAioHttpClient
+
+        # The aiohttp transport (nimble-python's `aiohttp` extra): httpx's own connection
+        # pool rescans every idle connection on each request, which at hundreds of
+        # concurrent requests cost more CPU than the builds themselves.
+        limits = httpx.Limits(max_connections=PROVIDER_SLOTS + 64,
+                              max_keepalive_connections=PROVIDER_SLOTS + 64)
+        return AsyncNimble(api_key=os.environ.get("NIMBLE_API_KEY"), max_retries=0,
+                           timeout=self._settings.call_timeout,
+                           http_client=DefaultAioHttpClient(limits=limits))
 
     async def research(self, job: BuildJob) -> ResearchResult:
         deadline = time.monotonic() + self._settings.build_seconds

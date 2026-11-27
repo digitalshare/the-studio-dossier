@@ -390,12 +390,21 @@ def values_in(sentence: str, field: str, company: Company) -> list[FieldValue]:
 
 def supported_value(excerpt: str, field: str, company: Company) -> FieldValue | None:
     """The value ``excerpt`` supports for ``field`` of ``company``, or None."""
+    return supported_values(excerpt, company, (field,)).get(field)
+
+
+def supported_values(excerpt: str, company: Company,
+                     fields: tuple[str, ...]) -> dict[str, FieldValue]:
+    """The value ``excerpt`` supports for each of ``fields`` that it supports (A.2): the
+    checks shared by every field are made once."""
     sentence = collapse(excerpt)
-    if not sentence or len(split_line(sentence)) != 1:
-        return None
-    if not company.name_or_domain.search(sentence):
-        return None
-    if not _STATEMENT[field].search(sentence) or _NEGATING.search(sentence):
-        return None
-    values = set(values_in(sentence, field, company))
-    return values.pop() if len(values) == 1 else None
+    if not sentence or not company.name_or_domain.search(sentence) \
+            or _NEGATING.search(sentence) or len(split_line(sentence)) != 1:
+        return {}
+    found = {}
+    for field in fields:
+        if _STATEMENT[field].search(sentence):
+            values = set(values_in(sentence, field, company))
+            if len(values) == 1:
+                found[field] = values.pop()
+    return found

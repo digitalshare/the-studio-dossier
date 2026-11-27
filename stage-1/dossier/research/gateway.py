@@ -43,9 +43,11 @@ FAST_ANSWER = 1.0          # ruling R-04: while every answer arrives within this
 FAST_CUTOFF = 8.8          # starts no call or attempt after this many seconds
 FIRST_LOOK_SECONDS = 0.5   # the first look at an accepted research run, even past the cut-off
 MAX_STATUS_RECHECKS = 30   # refused or unreadable status checks of one run before giving up
-# Provider requests in flight across all builds: below the SDK's connection pool (100), so
-# a request never waits in the pool (where a pool timeout would look like a lost call).
-PROVIDER_SLOTS = 32
+# Provider requests in flight across all builds. Enough that 50 concurrent builds whose
+# calls take about a second never queue (spec §8, 10 s; §2, 50 requests in flight), and
+# below the shared client's connection pool, so no request waits in the pool, where a pool
+# timeout would look like a lost call.
+PROVIDER_SLOTS = 256
 
 
 class CallFailed(Exception):
@@ -118,6 +120,7 @@ class Gateway:
         self._fast = not live
         self._refused: dict[tuple[str, str], int] = {}  # method -> calls refused throughout
         self._answered: set[tuple[str, str]] = set()     # methods with an answered call
+        self.slowest_answer = 0.0                         # seconds, of any answer so far
 
     def remaining(self) -> float:
         return self._deadline - time.monotonic()
@@ -135,7 +138,9 @@ class Gateway:
         return self._fast and time.monotonic() - self.started > FAST_CUTOFF
 
     def _timed(self, started: float) -> None:
-        if time.monotonic() - started > FAST_ANSWER:
+        took = time.monotonic() - started
+        self.slowest_answer = max(self.slowest_answer, took)
+        if took > FAST_ANSWER:
             self._fast = False
 
     async def _attempt(self, cost: int, call: Callable[[], Awaitable[T]], what: str,
@@ -154,6 +159,9 @@ class Gateway:
             sent = False
             try:
                 async with self._slots:
+                    if self.out_of_time():  # the wait for a slot may have used the time
+                        self.budget.settle(cost, charged=False)
+                        raise CallFailed(f"{what}: no time left")
                     sent = True
                     started = time.monotonic()
                     result = await asyncio.wait_for(

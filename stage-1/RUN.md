@@ -140,13 +140,19 @@ How support, cost and time are decided:
   so every attempt is priced: a 429/5xx refusal costs 0 and is retried after 1.1 s (up to
   4 attempts); a timeout or lost connection costs its table price; an extract with no page
   is charged but is not a success (A-08). A research run is started once, charged 25 when
-  accepted and never restarted. At most 32 provider requests are in flight across all
-  builds, below the SDK's connection pool, so many builds at once never queue in the pool.
+  accepted and never restarted.
+- **Throughput**: one Nimble SDK client is shared by every build, on its aiohttp transport
+  (`nimble-python[aiohttp]`; httpx's own pool rescans every idle connection per request,
+  which cost more CPU than the builds at hundreds of requests). At most 256 provider
+  requests are in flight across all builds, below that client's connection pool, so
+  requests never wait in the pool and 200 concurrent builds cannot wedge the service.
 - **Time**: against fast endpoints (every answer within 1 s, not the live endpoint) no call
   starts after 8.8 s (ruling R-04, spec §8's 10 s bound); otherwise ruling A-09 holds
   (requests of at least 30 s, research waited up to 240 s, no cut before 120 s, the engine
-  ends at 270 s and every build by 290 s). A build that is slow before widening merges its
-  widening steps to stay inside its time.
+  ends at 270 s and every build by 290 s). With slow providers (an answer over 0.5 s) a
+  build starts its research run beside the cheap steps, and merges its widening into at
+  most two search steps, each beside a read of the pages already held, to stay inside its
+  time; this spends a few more units than a fast build.
 - **Reset/import** cancel running builds; all engine work is asyncio tasks, so no provider
   call follows (A-22).
 

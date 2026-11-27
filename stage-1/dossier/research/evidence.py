@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 from dossier.research import FIELD_NAMES, Citation, FieldValue, Finding
 from dossier.research.pages import MAX_EXCERPT, looks_like_header
 from dossier.research.support import (HEADCOUNT_RANGES, Company, amounts, collapse,
-                                      headcount_range, numbers, supported_value)
+                                      headcount_range, numbers, supported_value,
+                                      supported_values)
 
 MAX_CITATIONS = 1
 _RANGE_LABELS = {label for _, _, label in HEADCOUNT_RANGES} | {"10001+"}
@@ -28,6 +29,7 @@ class Evidence:
             name: {} for name in FIELD_NAMES}
         self._from_snippet: set[tuple[str, str]] = set()
         self._page_urls: set[str] = set()  # URLs with page text (not only research claims)
+        self._judged: set[tuple[str, str, str]] = set()  # (url, sentence, provider) seen
 
     def replace_page(self, url: str, provider: str, sentences: list[str]) -> None:
         """The page's full text is held: excerpts of this URL from a snippet that its
@@ -58,10 +60,11 @@ class Evidence:
     def add_sentences(self, url: str, provider: str, sentences: list[str]) -> None:
         self._page_urls.add(url)
         for sentence in sentences:
-            for name in FIELD_NAMES:
-                value = supported_value(sentence, name, self.company)
-                if value is not None:
-                    self._support[name].setdefault(value, {})[(url, sentence)] = provider
+            if (url, sentence, provider) in self._judged:
+                continue  # the same snippet comes back from several searches
+            self._judged.add((url, sentence, provider))
+            for name, value in supported_values(sentence, self.company, FIELD_NAMES).items():
+                self._support[name].setdefault(value, {})[(url, sentence)] = provider
 
     def add_claim(self, name: str, claimed: Any, url: str, excerpt: str) -> bool:
         """Record a research claim if its excerpt supports the claimed value."""
