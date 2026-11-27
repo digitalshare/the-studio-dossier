@@ -66,7 +66,7 @@ def test_page_kind_and_published_come_from_the_header_only():
 
 def test_one_candidate_per_page_and_value():
     evidence = Evidence(Company("acme-robotics.test"))
-    evidence.replace_page("https://acme-robotics.test/a", "nimble", [
+    evidence.add_page("https://acme-robotics.test/a", "nimble", [
         "Acme Robotics was founded in 2014.", "Acme Robotics was established in 2014.",
         "Acme Robotics was incorporated in 2015."], ("own", None))
     found = evidence.candidates()["founded_year"]

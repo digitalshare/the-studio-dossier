@@ -46,14 +46,9 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DOSSIER_COMBINED_SEARCH` | `1` | With the domain search, one search naming every field's key word |
-| `DOSSIER_FIELD_SEARCHES` | `1` | One search aimed at each still-unsupported field |
-| `DOSSIER_EXTRACT_PER_FIELD` | `1` | Pages read in full per unsupported field before research |
-| `DOSSIER_MERGED_FIELD_SEARCH` | `0` | One search for all unsupported fields instead of one each (measured worse) |
-| `DOSSIER_WIDEN_UNTIL_DRY` | `1` | A field's phrase-by-phrase widening stops, after at least two answered searches, at an answered search that adds no unread page naming the company |
-| `DOSSIER_MAX_BLIND_READS` | `3` | Ruling R-05: reads per build of returned pages that do not name the company, done last; a negative value reads them all |
-| `DOSSIER_REREAD_AFTER_SEARCH` | `1` | On a refresh, re-read cited pages only for fields the domain search leaves unsupported (at once with it when the provider is slow; ruling R-02b) |
-| `DOSSIER_SHORT_SNIPPET_IS_WHOLE` | `0` | Treat a lite snippet under 300 characters as the whole prose (the mock's rule; not true of the live provider) |
+| `DOSSIER_NAME_SEARCHES` | `1` | Last discovery step: searches by the company's name, when budget remains |
+| `DOSSIER_READ_UNPROMISING` | `1` | Last read step: also read returned pages whose snippet shows no field evidence (every evidence page, ruling B-07) |
+| `DOSSIER_MAX_BLIND_READS` | `3` | Pages read per build that do not name the company (R-05 / B-07 on the Nimble-only route); negative reads them all |
 | `DOSSIER_TAVILY_FALLBACK` | `1` | Domain search via Tavily when Nimble refuses it (needs `TAVILY_API_KEY`) |
 | `DOSSIER_CALL_TIMEOUT` | `40` | Seconds per provider request (at least 30) |
 | `DOSSIER_BUILD_SECONDS` | `270` | The engine's own end for a build (150 to 280; a 290 s backstop ends every build) |
@@ -113,64 +108,64 @@ from this folder.
 ## Research
 
 A build reaches providers only through WebRouter (`web_router`, in process), Nimble by
-default. It climbs from the cheapest reads to the dearest and stops as soon as every field
-has a supporting excerpt (the full order is at the top of `dossier/research/engine.py`):
+default. Every candidate matters (a missed page can turn a contested field known or change
+the selected value), so a build gathers all the evidence its budget allows (the full order
+is at the top of `dossier/research/engine.py`):
 
-1. The search whose query is exactly the domain (lite, 1 unit), with one more lite search
-   naming every field's key word; on a refresh, a re-read of the URLs the last ready build
-   cited for fields the domain search left unsupported (ruling R-02b).
-2. One lite search aimed at each unsupported field, and the full text (extract, 1 unit) of
-   its best-ranked unread page that names the company.
-3. One Nimble research run asking all six fields (25 units), only if a field is still
-   unsupported.
-4. Widening for fields still unsupported: further searches by domain, by name, then phrase
-   by phrase; the full text of every unread returned page that names the company (in its
-   URL, title or snippet); then up to three pages that do not (ruling R-05). Pages already
-   held are always read before further phrase searches spend the budget.
+1. At once: the search whose query is exactly the domain (lite, 1 unit), one lite search
+   naming every field's key word, and the research run (25 units), needed in every build
+   because the pages its claims cite are evidence (ruling B-08).
+2. Lite searches aimed at each field, beside reading what step 1 returned.
+3. The pages the research cites, and the rest of what the searches returned; then, if
+   budget remains, searches by the company's name and their pages.
+
+Candidates come only from a page's browser text (ruling B-03): Nimble's rendered extract,
+3 units a URL. Search snippets serve discovery and the reading order only. Reads go, while
+the budget lasts: pages the research cites, pages the last ready build's candidates came
+from (on a refresh, when this build finds them; ruling B-06), pages whose snippet already
+shows field evidence, pages on the company's own host, the other pages that name the
+company, then at most three that do not (ruling B-07).
 
 How support, cost and time are decided:
 
 - **Support** is Appendix A exactly (`support.py`): candidates are whole sentences of a
-  page's prose, header stripped (A-01, A-05, A-06); in a snippet only sentences that end
-  visibly inside it count, and an ellipsis marks a cut (A-02). A research claim counts only
-  when its own excerpt supports the claimed value, and not when a held page shows the
-  excerpt to be part of a sentence that does not (A-02, A-04). With several supported
-  values the choice is deterministic (A-26).
+  page's browser-text prose, header stripped (A-01, A-05, A-06); the header's `Kind` and
+  `Published` lines give the page's kind and publication time (rulings B-11, B-12). Each
+  page gives one candidate per value (B-02); `selection.py` picks the field's value by
+  authority, recency, URL, provider and value, and sets known / contested / unknown.
 - **Cost** (`gateway.py`): every call's units are reserved against the 80-unit budget
   before it starts, in-flight calls included, and recorded once known. SDK retries are off,
   so every attempt is priced: a 429/5xx refusal costs 0 and is retried after 1.1 s (up to
-  4 attempts); a timeout or lost connection costs its table price; an extract with no page
-  is charged but is not a success (A-08). A research run is started once, charged 25 when
-  accepted and never restarted.
+  4 attempts; a 429 never takes a method down, ruling B-09); a timeout or lost connection
+  costs its table price; an extract with no page is charged but is not a success (A-08). A
+  research run is started once, charged 25 when accepted and never restarted.
 - **Throughput**: one Nimble SDK client is shared by every build, on its aiohttp transport
   (`nimble-python[aiohttp]`; httpx's own pool rescans every idle connection per request,
   which cost more CPU than the builds at hundreds of requests). At most 256 provider
   requests are in flight across all builds, below that client's connection pool, so
   requests never wait in the pool and 200 concurrent builds cannot wedge the service.
 - **Time**: against fast endpoints (every answer within 1 s, not the live endpoint) no call
-  starts after 8.8 s (ruling R-04, spec §8's 10 s bound); otherwise ruling A-09 holds
+  starts after 8.8 s, not counting waits to repeat a call after a 429 (rulings R-04, B-09;
+  spec §8's 10 s bound); otherwise ruling A-09 holds
   (requests of at least 30 s, research waited up to 240 s, no cut before 120 s, the engine
-  ends at 270 s and every build by 290 s). A build that is slow before widening merges its
-  widening into at most two search steps, each beside a read of the pages already held,
-  to stay inside its time. In every regime the research run starts only after the cheap
-  steps have left a field unsupported (ruling R-06).
+  ends at 270 s and every build by 290 s). A research run still queued after a second
+  puts the build under A-09 (ruling N1).
 - **Reset/import** cancel running builds; all engine work is asyncio tasks, so no provider
   call follows (A-22).
 
 ## Known gaps
 
-- **Live research excerpts (N3).** WebRouter gives a Nimble research claim an excerpt only
+- **Live research citations (N3).** WebRouter gives a Nimble research claim an excerpt only
   when the run's output carries `trust` data, and nimble-python 1.6's `agents.run` has no
-  parameter to request it. A live run without trust yields citations with no excerpt, so
-  no research claim can be asserted; search-found evidence is unaffected. The mock always
-  returns trust data.
-- **R-02b refresh risk.** On a refresh, a sentence still served at a URL the last ready
-  build cited counts as evidence again, even if no search of this build returns that page
-  and research no longer claims it.
-- **Stopping rules.** The bounded dry stop and the three blind reads (R-05) end the search
-  for a field before every possible company-naming query has been tried; on an unseen
-  corpus this can leave a field unknown that a further query would have found (never an
-  unsupported value).
-- **Mock snippet rule.** A lite snippet shorter than 300 characters is the whole prose on
-  the mock but not provably so live, so the service does not rely on it by default
-  (`DOSSIER_SHORT_SNIPPET_IS_WHOLE=0`); it reads such pages in full when a field needs it.
+  parameter to request it. The service reads the pages a run cites either way; a live run
+  whose citations carry no URL adds no evidence. The mock always returns trust data.
+- **Budget on the Nimble-only route.** Browser text costs 3 units a page, so a company with
+  more evidence pages than about 15 cannot all be read within 80 units; the build reads in
+  the order above and completes with what it has (ruling B-19). Kernel sessions (1 a page)
+  are not used yet.
+- **Import from stage 1 (S2-116).** A stage-1 export carries each field's value and its
+  cited excerpts only, so an imported field gets one candidate per cited URL (unknown kind,
+  no publication time); values the stage-1 build saw but did not cite are not recovered.
+- **Stopping rules.** The name searches and the three blind reads end discovery before
+  every possible company-naming query has been tried; on an unseen corpus a page that only
+  a further query would find can be missed.

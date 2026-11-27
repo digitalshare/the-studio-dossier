@@ -29,6 +29,7 @@ T = TypeVar("T")
 SEARCH_COST = {("nimble", "lite"): 1, ("nimble", "fast"): 5, ("nimble", "deep"): 15,
                ("tavily", "lite"): 8, ("tavily", "fast"): 16, ("tavily", "deep"): 16}
 EXTRACT_COST = {"nimble": 1, "tavily": 2}
+RENDER_COST = 3  # a Nimble extract that loads the page in a browser, per URL (stage 2)
 RESEARCH_COST = 25
 BUDGET_UNITS = 80
 
@@ -66,15 +67,6 @@ class Hit:
     title: str
     snippet: str
     provider: str
-
-
-@dataclass(frozen=True)
-class Claim:
-    """One research claim: a field's claimed value and an excerpt cited for it."""
-    field: str
-    value: Any
-    url: str
-    excerpt: str
 
 
 class Budget:
@@ -120,6 +112,9 @@ class Gateway:
         self._refused: dict[tuple[str, str], int] = {}  # method -> calls refused throughout
         self._answered: set[tuple[str, str]] = set()     # methods with an answered call
         self._answer_times: list[float] = []             # seconds each answer took
+        self.rate_limit_waits = 0.0                        # seconds spent waiting after 429s
+        self._waiting = 0                                  # calls waiting after a 429 now
+        self._wait_started = 0.0
 
     def remaining(self) -> float:
         return self._deadline - time.monotonic()
@@ -129,12 +124,30 @@ class Gateway:
         throughout at least ``METHOD_DOWN_AFTER`` times."""
         return method not in self._answered and self._refused.get(method, 0) >= METHOD_DOWN_AFTER
 
+    async def _rate_limit_wait(self) -> None:
+        """Wait before repeating a call answered 429. While any call of the build waits so,
+        the build's clock for the 10 s bound stands still (ruling B-09)."""
+        if self._waiting == 0:
+            self._wait_started = time.monotonic()
+        self._waiting += 1
+        try:
+            await asyncio.sleep(RETRY_WAIT_SECONDS)
+        finally:
+            self._waiting -= 1
+            if self._waiting == 0:
+                self.rate_limit_waits += time.monotonic() - self._wait_started
+
+    def elapsed(self) -> float:
+        """Seconds since the build started, not counting waits to repeat a call after a
+        429 (stage 2, Rate limits; ruling B-09)."""
+        return time.monotonic() - self.started - self.rate_limit_waits
+
     def out_of_time(self) -> bool:
         """No new call or attempt may start: too close to the engine's end (A-09), or past
-        the fast-regime cut-off (R-04)."""
+        the fast-regime cut-off (R-04, 429 waits excluded)."""
         if self.remaining() < MIN_CALL_SECONDS:
             return True
-        return self._fast and time.monotonic() - self.started > FAST_CUTOFF
+        return self._fast and self.elapsed() > FAST_CUTOFF
 
     def median_answer(self) -> float:
         """The median time this build's provider calls took to answer (0 before any)."""
@@ -155,9 +168,14 @@ class Gateway:
         that is only accepted)."""
         if self._method_down(method):
             raise CallFailed(f"{what}: {method[1]} refused throughout earlier")
+        server_errors = 0
+        last_status: int | None = None
         for attempt in range(1 + retries):
             if attempt:
-                await asyncio.sleep(RETRY_WAIT_SECONDS)
+                if last_status == 429:
+                    await self._rate_limit_wait()
+                else:
+                    await asyncio.sleep(RETRY_WAIT_SECONDS)
             if self.out_of_time() or not self.budget.reserve(cost):
                 raise CallFailed(f"{what}: no budget or time left")
             sent = False
@@ -184,6 +202,8 @@ class Gateway:
                 self.budget.settle(cost, charged=False)  # refused with an error status
                 if status == 429 or status >= 500:
                     log.info("%s refused with %s (attempt %d)", what, status, attempt + 1)
+                    last_status = status
+                    server_errors += status >= 500
                     continue
                 raise CallFailed(f"{what}: {exc}") from exc
             except WebRouterError as exc:  # refused inside WebRouter: no request was sent
@@ -202,7 +222,8 @@ class Gateway:
             if success:
                 self._job.succeeded = True
             return result
-        self._refused[method] = self._refused.get(method, 0) + 1
+        if server_errors:  # a 429 never takes a method down (ruling B-09)
+            self._refused[method] = self._refused.get(method, 0) + 1
         raise CallFailed(f"{what}: refused")
 
     async def search(self, query: str, provider: str = "nimble",
@@ -219,22 +240,28 @@ class Gateway:
                     provider=provider)
                 for r in (response.results if response is not None else [])]
 
-    async def extract(self, url: str, provider: str = "nimble") -> str | None:
-        """The whole served text of ``url``, or None when the provider has no page."""
-        def call() -> Awaitable[Any]:
-            return self._router.extract(url, provider=provider, data_apis=False)
+    async def extract(self, url: str, render: bool = False) -> str | None:
+        """The served text of ``url`` through Nimble, or None when it has no page. With
+        ``render`` Nimble loads the page in a browser and serves the text the browser shows
+        once it has loaded, with no control activated: the page's text in stage 2."""
+        options = {"render": True} if render else None
 
-        response = await self._attempt(EXTRACT_COST[provider], call, f"extract {url}",
-                                       (provider, "extract"))
+        def call() -> Awaitable[Any]:
+            return self._router.extract(url, provider="nimble", provider_options=options,
+                                        data_apis=False)
+
+        cost = RENDER_COST if render else EXTRACT_COST["nimble"]
+        response = await self._attempt(cost, call, f"extract {url}", ("nimble", "extract"))
         if response is None:
             return None
         for document in response.documents:
             return document.content or ""
         return None
 
-    async def research(self, query: str, fields: tuple[str, ...]) -> list[Claim]:
+    async def research(self, query: str, fields: tuple[str, ...]) -> list[str]:
         """One research run: started once (25 units once accepted, never restarted), then
-        waited for; a refused or lost status check is simply asked again."""
+        waited for; a refused or lost status check is simply asked again. The URLs its
+        claims for these fields cite, in order: each is evidence to be read (stage 2)."""
         schema = {"type": "object",
                   "properties": {name: {"type": ["string", "integer", "null"]}
                                  for name in fields}}
@@ -247,18 +274,12 @@ class Gateway:
                                   success=False)
         response = await self._research_result(run, what)
         self._job.succeeded = True
-        structured = response.structured or {}
-        claims = []
+        urls: list[str] = []
         for citation in response.citations:
             name = (citation.field or "").removeprefix("$.")
-            if name not in fields or structured.get(name) is None:
-                continue
-            excerpts = list((citation.extra or {}).get("excerpts") or [])
-            if citation.snippet and citation.snippet not in excerpts:
-                excerpts.append(citation.snippet)
-            claims.extend(Claim(field=name, value=structured[name], url=citation.url,
-                                excerpt=excerpt) for excerpt in excerpts)
-        return claims
+            if name in fields and citation.url and citation.url not in urls:
+                urls.append(citation.url)
+        return urls
 
     async def _research_result(self, run: Any, what: str) -> Any:
         """The accepted run's answer. A refused or lost status check of a run still queued
@@ -271,7 +292,7 @@ class Gateway:
         for check in range(1 + MAX_STATUS_RECHECKS):
             left = give_up - time.monotonic()
             if self._fast:
-                if check and time.monotonic() - self.started > FAST_CUTOFF:
+                if check and self.elapsed() > FAST_CUTOFF:
                     break
                 wait = min(left, FAST_ANSWER)
             else:
@@ -291,6 +312,9 @@ class Gateway:
                 if ended or (status is not None and status != 429 and status < 500):
                     raise CallFailed(f"{what}: the run failed: {exc}") from exc
                 log.info("%s: status check answered %s; asking again", what, status)
+                if status == 429:
+                    await self._rate_limit_wait()
+                    continue
             except asyncio.TimeoutError as exc:
                 if wait < left:  # still queued or running after a second (ruling N1)
                     self._fast = False
