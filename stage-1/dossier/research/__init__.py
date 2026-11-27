@@ -63,14 +63,8 @@ class ResearchEngine(Protocol):
         ...
 
 
-class UnavailableEngine:
-    """Placeholder until the provider-backed engine lands: makes no provider call, so every
-    build ends ``failed``."""
-
-    async def research(self, job: BuildJob) -> ResearchResult:
-        return job.result()
-
-
 def default_engine() -> ResearchEngine:
-    """The engine the shipped service uses."""
-    return UnavailableEngine()
+    """The engine the shipped service uses: providers through WebRouter."""
+    from dossier.research.engine import WebEngine
+
+    return WebEngine()

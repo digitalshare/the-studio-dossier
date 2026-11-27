@@ -1,0 +1,107 @@
+"""The evidence a build has gathered, and the field values it supports.
+
+Every candidate excerpt goes through Appendix A (``support.supported_value``); only
+excerpts that support a value are kept, each with the URL and provider that served it.
+A research claim counts only when its own excerpt supports the claimed value (ruling A-04).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlsplit
+
+from dossier.research import FIELD_NAMES, Citation, FieldValue, Finding
+from dossier.research.pages import MAX_EXCERPT
+from dossier.research.support import (HEADCOUNT_RANGES, Company, amounts, collapse,
+                                      headcount_range, numbers, supported_value)
+
+MAX_CITATIONS = 3
+_RANGE_LABELS = {label for _, _, label in HEADCOUNT_RANGES} | {"10001+"}
+
+
+class Evidence:
+    def __init__(self, company: Company) -> None:
+        self.company = company
+        # field -> value -> {(url, excerpt): provider}
+        self._support: dict[str, dict[FieldValue, dict[tuple[str, str], str]]] = {
+            name: {} for name in FIELD_NAMES}
+
+    def add_sentences(self, url: str, provider: str, sentences: list[str]) -> None:
+        for sentence in sentences:
+            for name in FIELD_NAMES:
+                value = supported_value(sentence, name, self.company)
+                if value is not None:
+                    self._support[name].setdefault(value, {})[(url, sentence)] = provider
+
+    def add_claim(self, name: str, claimed: Any, url: str, excerpt: str) -> bool:
+        """Record a research claim if its excerpt supports the claimed value."""
+        text = collapse(excerpt)
+        if not 0 < len(text) <= MAX_EXCERPT:
+            return False
+        value = supported_value(text, name, self.company)
+        if value is None or value != normalise_claim(name, claimed):
+            return False
+        self._support[name].setdefault(value, {})[(url, text)] = "nimble"
+        return True
+
+    def known(self) -> set[str]:
+        return {name for name, values in self._support.items() if values}
+
+    def missing(self) -> list[str]:
+        return [name for name in FIELD_NAMES if not self._support[name]]
+
+    def findings(self) -> dict[str, Finding]:
+        """One value per supported field, chosen deterministically (ruling A-26): the value
+        supported by the most distinct pages, then one the company's own site supports,
+        then the lexically first; cited by up to three of its excerpts."""
+        result = {}
+        for name, values in self._support.items():
+            if not values:
+                continue
+            value = min(values, key=lambda v: (-len({u for u, _ in values[v]}),
+                                               not any(self._own(u) for u, _ in values[v]),
+                                               str(v)))
+            excerpts = sorted(values[value].items(),
+                              key=lambda item: (not self._own(item[0][0]), item[0]))
+            citations, seen_urls = [], set()
+            for (url, text), provider in excerpts:
+                if url in seen_urls:
+                    continue
+                seen_urls.add(url)
+                citations.append(Citation(url=url, excerpt=text, provider=provider))
+                if len(citations) == MAX_CITATIONS:
+                    break
+            result[name] = Finding(value=value, citations=tuple(citations))
+        return result
+
+    def _own(self, url: str) -> bool:
+        host = (urlsplit(url).hostname or "").lower()
+        return host == self.company.domain or host.endswith("." + self.company.domain)
+
+
+def normalise_claim(name: str, claimed: Any) -> FieldValue | None:
+    """A research claim's value in the API's form, or None when it has none."""
+    if isinstance(claimed, bool):
+        return None
+    if name in ("legal_name", "hq_city", "ceo"):
+        return collapse(claimed) if isinstance(claimed, str) else None
+    if isinstance(claimed, int):
+        if name == "headcount_range":
+            return headcount_range(claimed) if claimed >= 1 else None
+        return claimed
+    if not isinstance(claimed, str):
+        return None
+    text = collapse(claimed)
+    if name == "headcount_range" and text in _RANGE_LABELS:
+        return text
+    if name == "funding_total":
+        found = {a.whole_dollars for a in amounts(text) if a.whole_dollars is not None}
+        if len(found) == 1:
+            return found.pop()
+    integers = {int(n.value) for n in numbers(text) if n.is_integer}
+    if len(integers) != 1:
+        return None
+    number = integers.pop()
+    if name == "headcount_range":
+        return headcount_range(number) if number >= 1 else None
+    return number

@@ -56,7 +56,12 @@ Against the live providers, pass a real `NIMBLE_API_KEY` and leave `NIMBLE_BASE_
 | `dossier/routes/dossiers.py` | `/dossiers…` endpoints and their order of checks |
 | `dossier/idempotency.py` | Replay / key-reuse decisions for the two idempotent write paths |
 | `dossier/builds.py` | Background builds: one task per build, spend charged as calls are made |
-| `dossier/research/` | The research engine behind the `ResearchEngine` interface; no HTTP-layer imports |
+| `dossier/research/__init__.py` | The engine interface (`ResearchEngine`, `BuildJob`) and result types |
+| `dossier/research/support.py` | Appendix A: sentences, formats, and when an excerpt supports a value |
+| `dossier/research/pages.py` | Page texts: header vs prose, which sentences of a cut snippet are whole |
+| `dossier/research/evidence.py` | Supported excerpts gathered by a build; value choice; research-claim checks |
+| `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries |
+| `dossier/research/engine.py` | The research strategy: which call to make next, cheapest first |
 | `dossier/snapshot.py` | Export/import of the whole state |
 | `dossier/store.py` | The in-memory `State` (users, tokens, dossiers, stored responses) and the `Store` that swaps it |
 | `dossier/domains.py` | Domain normalisation and validation |
@@ -73,3 +78,22 @@ separately from the running build, which is what export snapshots.
 
 Tests: `pip install -r requirements.txt pytest httpx` then `python -m pytest -q tests`
 from this folder.
+
+## Research
+
+A build reaches providers only through WebRouter (`web_router`, in process), Nimble by
+default; Tavily is used only as a fallback for the domain search when `TAVILY_API_KEY` is
+set and Nimble cannot answer. The order of calls, cheapest first, is documented at the top
+of `dossier/research/engine.py`; a build stops as soon as every field is supported.
+
+Strategy knobs (environment variables; the defaults are the measured best):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DOSSIER_COMBINED_SEARCH` | `1` | With the domain search, one search naming every field's key word |
+| `DOSSIER_FIELD_SEARCHES` | `1` | One search aimed at each still-unsupported field |
+| `DOSSIER_EXTRACT_PER_FIELD` | `1` | Pages read in full per unsupported field before research |
+| `DOSSIER_SHORT_SNIPPET_IS_WHOLE` | `0` | Treat a lite snippet under 300 characters as the whole prose (the mock's rule; not true of the live provider) |
+| `DOSSIER_TAVILY_FALLBACK` | `1` | Domain search via Tavily when Nimble refuses it |
+| `DOSSIER_CALL_TIMEOUT` | `40` | Seconds per provider request (at least 30) |
+| `DOSSIER_BUILD_SECONDS` | `270` | The engine's own end for a build (125 to 280) |
