@@ -1133,6 +1133,74 @@ def fifty_builds_at_once_end_in_ten(x, ok):
                   f"{len(x.mock.log())} provider calls")
 
 
+def knowns_and_misses(x, body):
+    evidence = x.corpus.evidence(body["domain"])
+    return [f for f in FIELDS if evidence[f] and body["fields"][f]["value"] is None]
+
+
+@probe
+def rate_limited_searches_do_not_disable_search(x, ok):
+    """F3: every nimble search call is refused until its fourth attempt (mock rule). One call
+    refused on all its attempts must not stop the build from making later searches."""
+    for domain in ("ashgrove-solar.test", "brightwater-labs.test", "mosaic-freight.test",
+                   "tidemark-energy.test", D):
+        t, _ = x.fresh()
+        x.mock.fault("nimble", ["search"], "rate_limit")
+        x.svc.create(t, domain)
+        body = x.svc.settle(t, domain, 120)
+        calls = x.mock.log()
+        searches = [c for c in calls if c["method"] == "search" and c["provider"] == "nimble"]
+        answered = [c["query"] for c in searches if c["status"] == 200]
+        refused = {c["query"] for c in searches if c["status"] == 429} - set(answered)
+        missed = knowns_and_misses(x, body)
+        ok(not missed, f"{domain}: missed {missed}; state {body['state']} spent {body['spent_units']}; "
+                       f"{len(searches)} search attempts, {len(answered)} answered, "
+                       f"{len(refused)} queries given up")
+
+
+@probe
+def extract_fault_cleared_during_the_build(x, ok):
+    """F3: extract errors until the first extract has been tried (and, second case, until
+    one extract call has used up its attempts), then works again."""
+    for attempts in (1, 3):
+        for domain in ("ostrava-mobility.test", "ashgrove-solar.test", "quillmate.test"):
+            t, _ = x.fresh()
+            x.mock.fault("nimble", ["extract"], "error")
+            x.mock.fault("nimble", ["research"], "delay", 3)
+            x.svc.create(t, domain)
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline:
+                tried = [c for c in x.mock.log() if c["method"] == "extract"]
+                per_url = [sum(c["urls"] == u["urls"] for c in tried) for u in tried]
+                if per_url and max(per_url) >= attempts:
+                    break
+                if x.svc.dossier(t, domain)["state"] != "building":
+                    break
+                time.sleep(0.02)
+            x.mock.fault("nimble", ["extract"], "none")
+            body = x.svc.settle(t, domain, 120)
+            extracts = [c for c in x.mock.log() if c["method"] == "extract"]
+            good = sum(c["status"] == 200 for c in extracts)
+            missed = knowns_and_misses(x, body)
+            ok(not missed, f"cleared after {attempts} attempt(s), {domain}: missed {missed}; "
+                           f"{len(extracts)} extract attempts, {good} answered, spent {body['spent_units']}")
+
+
+@probe
+def newline_in_path_domain(x, ok):
+    """F11: %0A inside a domain is invalid (422); at the end it is surrounding whitespace,
+    which normalisation removes."""
+    t, _ = x.fresh()
+    x.built(t, D)
+    ok.status(x.svc.get(f"/dossiers/{D}%0Ax", t), 422, "validation_failed", "GET a%0Ax")
+    ok.status(x.svc.req("POST", f"/dossiers/{D}%0Ax/refresh", t, idem=key()), 422,
+              "validation_failed", "refresh a%0Ax")
+    ok.status(x.svc.get(f"/dossiers/{D}%0A", t), 200, what="GET with trailing %0A")
+    ok.status(x.svc.req("POST", f"/dossiers/{D}%0A/refresh", t, idem=key()), 202,
+              what="refresh with trailing %0A")
+    x.svc.settle(t, D)
+
+
 def main():
     p = args_parser(__doc__)
     p.add_argument("-k", default="", help="only probes whose name contains this")

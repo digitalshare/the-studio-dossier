@@ -246,6 +246,8 @@ def claim_value(field, value):
                 return int(text)
         else:
             found = {int(n) for n in _numbers(text)}
+        if field == "headcount_range" and len({headcount_range(n) for n in found if n >= 1}) == 1:
+            return headcount_range(max(found))    # a stated range inside one bucket
         if len(found) != 1:
             return None
         value = found.pop()
@@ -307,6 +309,9 @@ class Corpus:
                         found[field].setdefault(value, []).append((page["url"], sentence, "search"))
         claims = self.companies[domain].get("research", {}).get("nimble", {}).get(str(epoch), [])
         for claim in claims if research else []:
+            cited = [served_prose(p) for p in self.pages(epoch) if p["url"] == claim["url"]]
+            if cited and not any(collapse(claim["excerpt"]) in collapse(t) for t in cited):
+                continue    # not taken from the page's prose, e.g. a header line
             value = claim_value(claim["field"], claim["value"])
             if value is not None and supports(claim["excerpt"], claim["field"], value, domain):
                 found[claim["field"]].setdefault(value, []).append(

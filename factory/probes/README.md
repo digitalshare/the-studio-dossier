@@ -52,3 +52,8 @@ In a scratch folder holding a copy of it, with this Dockerfile (`FROM editor-dos
 `COPY fake_engine.py /app/`, `ENV PYTHONPATH=/app`, `CMD ["python","/app/fake_engine.py"]`),
 build and run it with `NIMBLE_BASE_URL` pointing at the mock. Probes that judge research results
 (`partial_faults`, `slow_calls`, `many_builds`, `unknown_company`) do not apply to it.
+
+Further probes: `probe_r04.py` (ruling R-04: statuses with and without a 0.95 s delay, and a
+permanent rate_limit on every method), `probe_cold.py CONTAINER` (first builds after a
+container start), and `probe_stage1.py -k fifty_builds | rate_limited | extract_fault |
+newline_in_path`.

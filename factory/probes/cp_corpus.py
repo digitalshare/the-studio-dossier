@@ -54,7 +54,7 @@ def case(ids, field, expected, *prose, research=(), pages=None, others=None):
         page(item)
     for extra in pages or ():
         page(fill(extra.get("text", "")), extra.get("searchable", True),
-             {k: fill(v) for k, v in extra.get("facts", {}).items()})
+             {k: fill(v) if isinstance(v, str) else v for k, v in extra.get("facts", {}).items()})
     claims = []
     for value, excerpt, searchable in research:
         url = page("Background notes.\n" + excerpt, searchable)
@@ -237,6 +237,46 @@ case("S1-232 fractional dollars beside a whole amount", F, 12000000,
      "{N} has raised $12M plus a $1.2345k fee in funding.")
 
 
+# ---- the code audit of 4d531e3 -------------------------------------------------------------------
+case("F6 research claim stated as a range inside one bucket", H, "51-200", "{N} makes pumps.",
+     research=[("60-80", "{N} has 60-80 employees.", False)])
+for searchable in (False, True):
+    for label, facts in (("year", {"founded_year": 2014, "legal_name": "{N} Ltd"}),
+                         ("sentence", {"note": "{N} was founded in 2014"})):
+        # the research excerpt is the cited page's own Facts header line
+        case(f"F9 research excerpt is a header line ({label}, searchable={searchable})", Y, None,
+             "{N} makes pumps.",
+             pages=[{"text": "{N} publishes notes.", "facts": facts, "searchable": searchable}])
+        added = CASES[-1]
+        page = added["pages"][-1]
+        line = "Facts: " + json.dumps(page["facts"], ensure_ascii=False)
+        added["claims"] = [{"field": Y, "value": 2014, "url": page["url"], "excerpt": line}]
+for gap in (6, 12):
+    # Another file's page: a query holding the domain ranks the company's own 12 pages first,
+    # so only a query by name can return it; name and support start past the lite snippet.
+    case(f"F4 page found only by a name query, support past {gap * 71} chars", Y, 2014,
+         *["Notes from {D}: update number %d about {D}." % i for i in range(12)])
+    added = CASES[-1]
+    slug = added["domain"].split(".")[0]
+    added["hosted"] = [{
+        "url": f"https://trade-journal-{slug}.test/story", "kind": "news", "epochs": [0, 1],
+        "searchable": True, "published_at": None, "true_from": None, "title": "Trade story",
+        "text": FILLER * gap + "\n%s was founded in 2014." % added["name"], "facts": {},
+        "lineage": {"canonical": None, "first_published_by": None,
+                    "registrant": f"trade-journal-{slug}.test"}}]
+
+
+# The only support is on a company page that broad queries rank past the top 10 (it never
+# writes the domain; a dozen short pages repeat the other founding words) and that a query of
+# the name and one phrase returns. A stop rule that gives up after a dry search must not
+# leave it unfound: stage-1.md section 4 counts every page any company-naming search returns.
+case("DRY-STOP support only a later name+phrase query returns", Y, 2014,
+     *["{D} news %d: founded founding established founded founding established." % i
+       for i in range(14)],
+     "The registry notes below were compiled over several years by volunteers. " * 4 +
+     "\n{N} was incorporated in 2014.")
+
+
 def write(target: Path):
     target.mkdir(parents=True, exist_ok=False)
     assert len({c["domain"] for c in CASES}) == len(CASES), "domains collide"
@@ -246,6 +286,11 @@ def write(target: Path):
             data["research"] = {"nimble": {"0": c["claims"], "1": c["claims"]}}
         (target / f"{c['domain']}.json").write_text(json.dumps(data, ensure_ascii=False, indent=1),
                                                     encoding="utf-8")
+        if c.get("hosted"):
+            host = c["hosted"][0]["lineage"]["registrant"]
+            (target / f"{host}.json").write_text(json.dumps(
+                {"domain": host, "names": [f"Journal {host}"], "pages": c["hosted"]},
+                ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def oracle_disagreements(corpus):
