@@ -1,20 +1,24 @@
 """In-memory service state.
 
-All mutable data lives in one ``State`` object. Reset (and, later, import) builds a fresh
-``State`` and swaps it in with a single assignment. A request handler or background build
-takes ``store.state`` once when it starts and works on that object; if a reset swaps the
-state meanwhile, its late writes land in the discarded object and can never leak into the
-state that follows the reset (spec §3.3).
+All mutable data lives in one ``State`` object. Reset and import build a fresh ``State`` and
+swap it in with a single assignment, cancelling the builds of the state they replace. A
+request handler or background build takes ``store.state`` once when it starts and works on
+that object; if the state is swapped meanwhile, its late writes land in the discarded object
+and can never leak into the state that follows (spec §3.3, §10).
 
 The service runs one asyncio event loop in one process, so code between two ``await``
 points runs atomically; each mutation below is plain synchronous code.
 """
 from __future__ import annotations
 
+import asyncio
 import secrets
 from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
 
 from dossier.clock import Clock
+from dossier.research import Finding
 
 
 @dataclass
@@ -25,27 +29,74 @@ class User:
     password_hash: str
 
 
-def email_key(email: str) -> str:
-    """Emails are matched case-insensitively."""
-    return email.lower()
+@dataclass
+class RunningBuild:
+    started_at: datetime  # the build's time: the clock when its request was received
+    spent: int = 0        # units of the provider calls this build has made so far
 
 
-def new_id(prefix: str) -> str:
-    return f"{prefix}_{secrets.token_hex(8)}"
+@dataclass
+class Dossier:
+    id: str
+    domain: str
+    # The outcome of the latest completed build, or None before the first one completes.
+    outcome: str | None = None
+    # The fields of the last build that completed ready; a missing name is unknown.
+    fields: dict[str, Finding] = field(default_factory=dict)
+    researched_at: datetime | None = None
+    spent_completed: int = 0  # units spent by builds that have completed
+    build: RunningBuild | None = None
+
+    @property
+    def state(self) -> str:
+        if self.build is not None:
+            return "building"
+        return self.outcome or "failed"
+
+    @property
+    def spent_units(self) -> int:
+        return self.spent_completed + (self.build.spent if self.build else 0)
+
+    def finding(self, name: str) -> Finding | None:
+        return self.fields.get(name)
+
+
+@dataclass
+class StoredResponse:
+    """A completed idempotent request (spec §7): what was asked and what was answered."""
+    request: Any  # the request's identity: the known body fields, as a JSON value
+    status: int
+    body: dict[str, Any]
+
+
+# (user id, Idempotency-Key, method, path as sent)
+IdempotencyScope = tuple[str, str, str, str]
+
+
+def _new_id(prefix: str, taken: dict[str, Any]) -> str:
+    while True:
+        candidate = f"{prefix}_{secrets.token_hex(8)}"
+        if candidate not in taken:
+            return candidate
 
 
 @dataclass
 class State:
     users: dict[str, User] = field(default_factory=dict)        # user id -> user
-    user_by_email: dict[str, str] = field(default_factory=dict)  # email_key -> user id
+    user_by_email: dict[str, str] = field(default_factory=dict)  # email, exactly -> user id
     tokens: dict[str, str] = field(default_factory=dict)         # bearer token -> user id
+    dossiers: dict[str, Dossier] = field(default_factory=dict)   # normalised domain -> dossier
+    responses: dict[IdempotencyScope, StoredResponse] = field(default_factory=dict)
+    tasks: set[asyncio.Task[None]] = field(default_factory=set)  # running builds
+
+    # Users and tokens
 
     def add_user(self, user: User) -> None:
         self.users[user.id] = user
-        self.user_by_email[email_key(user.email)] = user.id
+        self.user_by_email[user.email] = user.id
 
     def find_by_email(self, email: str) -> User | None:
-        user_id = self.user_by_email.get(email_key(email))
+        user_id = self.user_by_email.get(email)
         return self.users.get(user_id) if user_id else None
 
     def issue_token(self, user_id: str) -> str:
@@ -54,10 +105,19 @@ class State:
         return token
 
     def new_user_id(self) -> str:
-        while True:
-            candidate = new_id("u")
-            if candidate not in self.users:
-                return candidate
+        return _new_id("u", self.users)
+
+    # Dossiers
+
+    def add_dossier(self, domain: str) -> Dossier:
+        taken = {d.id: d for d in self.dossiers.values()}
+        dossier = Dossier(id=_new_id("d", taken), domain=domain)
+        self.dossiers[domain] = dossier
+        return dossier
+
+    def cancel_builds(self) -> None:
+        for task in list(self.tasks):
+            task.cancel()
 
 
 class Store:
@@ -68,4 +128,6 @@ class Store:
         self.clock = Clock()
 
     def replace(self, state: State) -> None:
-        self.state = state
+        old, self.state = self.state, state
+        old.cancel_builds()
+

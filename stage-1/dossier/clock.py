@@ -5,6 +5,7 @@ system time. Every timestamp the service records or returns is read from here.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 
 
@@ -29,20 +30,28 @@ class Clock:
         return True
 
 
+_RFC3339 = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?"
+    r"(?:[Zz]|[+-][0-9]{2}:[0-9]{2})")
+
+
 def parse_rfc3339(text: str) -> datetime | None:
-    """An RFC 3339 timestamp with an explicit offset, or None when ``text`` is not one."""
-    candidate = text.strip()
-    if len(candidate) < 20 or candidate[10] not in "Tt ":
+    """An RFC 3339 date-time with an explicit offset
+    (``YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)``), or None when ``text`` is not one."""
+    if not _RFC3339.fullmatch(text):
         return None
-    if candidate[-1] in "zZ":
-        candidate = candidate[:-1] + "+00:00"
+    normalised = text.upper()
+    if normalised.endswith("Z"):
+        normalised = normalised[:-1] + "+00:00"
+    date, _, rest = normalised.partition("T")
+    time, offset = rest[:-6], rest[-6:]
+    if "." in time:  # fromisoformat takes at most 6 fractional digits
+        whole, frac = time.split(".")
+        time = f"{whole}.{(frac + '000000')[:6]}"
     try:
-        parsed = datetime.fromisoformat(candidate)
-    except ValueError:
+        return datetime.fromisoformat(f"{date}T{time}{offset}")
+    except ValueError:  # e.g. month 13 or offset hour 24
         return None
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        return None
-    return parsed
 
 
 def format_rfc3339(when: datetime | None) -> str | None:

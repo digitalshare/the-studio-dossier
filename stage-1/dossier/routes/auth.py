@@ -32,7 +32,7 @@ async def signup(request: Request) -> Response:
         raise invalid("`email` must be of the form local@domain")
     if len(password) < 8:
         raise invalid("`password` must be at least 8 characters")
-    if not display_name.strip() or len(display_name) > 100:
+    if display_name == "" or len(display_name) > 100:
         raise invalid("`display_name` must be 1 to 100 characters")
 
     state = store.state

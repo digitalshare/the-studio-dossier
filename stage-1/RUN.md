@@ -40,7 +40,7 @@ Against the live providers, pass a real `NIMBLE_API_KEY` and leave `NIMBLE_BASE_
   event loop makes every mutation between two `await`s atomic, which gives the
   one-at-a-time semantics of spec §11 without a database or locks around plain reads.
 - **scrypt** (stdlib `hashlib`) for passwords: no native build dependency, sized at
-  n=2^15, r=8 (~32 MiB, tens of ms per hash).
+  n=2^14, r=8 (16 MiB, tens of ms per hash).
 
 `requirements.txt` is the dependency manifest (it lists `webrouter>=0.12.0`);
 `constraints.txt` pins the exact versions the image was checked with.
@@ -50,15 +50,26 @@ Against the live providers, pass a real `NIMBLE_API_KEY` and leave `NIMBLE_BASE_
 | Path | What it holds |
 |---|---|
 | `dossier/__main__.py` | Entry point: listens on `0.0.0.0:$PORT` (default 8080) |
-| `dossier/app.py` | Route table and error handlers (every error uses the §5 envelope) |
-| `dossier/routes/control.py` | `/health`, `/_test/reset`, `/_test/clock` |
+| `dossier/app.py` | Route table, error handlers, and the guard that turns any unexpected error into an envelope (never a 5xx) |
+| `dossier/routes/control.py` | `/health`, `/_test/reset`, `/_test/clock`, `/_test/export`, `/_test/import` |
 | `dossier/routes/auth.py` | `/auth/signup`, `/auth/login` |
-| `dossier/routes/dossiers.py` | `/dossiers…` endpoints |
-| `dossier/store.py` | The in-memory `State` and the `Store` that swaps it on reset |
-| `dossier/clock.py` | The test-controlled clock and RFC 3339 parsing/formatting |
+| `dossier/routes/dossiers.py` | `/dossiers…` endpoints and their order of checks |
+| `dossier/idempotency.py` | Replay / key-reuse decisions for the two idempotent write paths |
+| `dossier/builds.py` | Background builds: one task per build, spend charged as calls are made |
+| `dossier/research/` | The research engine behind the `ResearchEngine` interface; no HTTP-layer imports |
+| `dossier/snapshot.py` | Export/import of the whole state |
+| `dossier/store.py` | The in-memory `State` (users, tokens, dossiers, stored responses) and the `Store` that swaps it |
+| `dossier/domains.py` | Domain normalisation and validation |
+| `dossier/clock.py` | The test-controlled clock and strict RFC 3339 parsing/formatting |
 | `dossier/inputs.py` | JSON body, typed fields, query integers, bearer token, `Idempotency-Key` |
 | `dossier/errors.py`, `dossier/responses.py` | Error envelope and JSON responses |
 | `dossier/passwords.py` | scrypt hashing |
+| `tests/` | In-process API tests with a fake research engine (not part of the image) |
 
-Reset builds a fresh `State` and swaps it in; work that started before the reset keeps a
-reference to the old state, so nothing it writes afterwards is visible.
+Reset and import build a fresh `State`, swap it in and cancel the builds of the old one;
+work that started before keeps a reference to the old state, so nothing it writes
+afterwards is visible. A dossier tracks the outcome and fields of its last completed build
+separately from the running build, which is what export snapshots.
+
+Tests: `pip install -r requirements.txt pytest httpx` then `python -m pytest -q tests`
+from this folder.

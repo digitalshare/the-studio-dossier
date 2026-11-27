@@ -1,4 +1,5 @@
-"""Unauthenticated control endpoints: health (§3.2), reset (§3.3) and clock (§3.4)."""
+"""Unauthenticated control endpoints: health (§3.2), reset (§3.3), clock (§3.4) and
+export/import (§10)."""
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +12,8 @@ from dossier.errors import invalid, malformed
 from dossier.inputs import json_object, required_list, required_str
 from dossier.passwords import hash_password
 from dossier.responses import JsonResponse, no_content
-from dossier.store import State, Store, User, email_key
+from dossier.snapshot import export_state, import_state
+from dossier.store import State, Store, User
 
 
 async def health(request: Request) -> Response:
@@ -24,8 +26,7 @@ async def reset(request: Request) -> Response:
     now = parse_rfc3339(required_str(body, "now"))
     if now is None:
         raise invalid("`now` must be an RFC 3339 timestamp with an explicit offset")
-    users = body.get("users")
-    users = [] if users is None else required_list(body, "users")
+    users = required_list(body, "users") if "users" in body else []
 
     seen_emails: set[str] = set()
     seen_ids: set[str] = set()
@@ -34,11 +35,11 @@ async def reset(request: Request) -> Response:
             raise malformed("each user must be an object")
         for name in ("id", "email", "password", "display_name"):
             required_str(entry, name)
-        if email_key(entry["email"]) in seen_emails:
+        if entry["email"] in seen_emails:
             raise invalid("two users share an email")
         if entry["id"] in seen_ids:
             raise invalid("two users share an id")
-        seen_emails.add(email_key(entry["email"]))
+        seen_emails.add(entry["email"])
         seen_ids.add(entry["id"])
 
     hashes = await asyncio.gather(*(hash_password(u["password"]) for u in users))
@@ -59,4 +60,16 @@ async def set_clock(request: Request) -> Response:
         raise invalid("`now` must be an RFC 3339 timestamp with an explicit offset")
     if not store.clock.advance_to(when):
         raise invalid("`now` is earlier than the clock's current time")
+    return no_content()
+
+
+async def export(request: Request) -> Response:
+    store: Store = request.app.state.store
+    return JsonResponse(export_state(store.state))
+
+
+async def import_(request: Request) -> Response:
+    store: Store = request.app.state.store
+    state = import_state(await json_object(request))
+    store.replace(state)
     return no_content()

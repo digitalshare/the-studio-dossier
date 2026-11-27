@@ -8,17 +8,18 @@ import logging
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from dossier.errors import ApiError, error_response
+from dossier.research import ResearchEngine, default_engine
 from dossier.routes import auth, control, dossiers
 from dossier.store import Store
 
 log = logging.getLogger("dossier")
-
-_HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 
 async def _api_error(request: Request, exc: Exception) -> Response:
@@ -28,20 +29,50 @@ async def _api_error(request: Request, exc: Exception) -> Response:
 
 async def _http_error(request: Request, exc: Exception) -> Response:
     assert isinstance(exc, HTTPException)
-    code = _HTTP_CODES.get(exc.status_code, "malformed_request")
-    return error_response(exc.status_code, code, str(exc.detail))
+    if exc.status_code in (404, 405):  # unknown route or method: not an endpoint
+        return error_response(404, "not_found", "no such endpoint")
+    return error_response(400, "malformed_request", str(exc.detail))
 
 
-async def _unexpected(request: Request, exc: Exception) -> Response:
-    log.exception("unhandled error on %s %s", request.method, request.url.path)
-    return error_response(500, "internal_error", "internal error")
+class _Guard:
+    """Last line of defence for spec §5 ("requests must not produce 5xx"): an exception no
+    handler expected still gets an envelope response instead of a 500 or a dropped
+    connection. Whatever reaches here was triggered by an unusual request, so it is
+    answered as one that could not be processed."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def tracking_send(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracking_send)
+        except Exception:  # noqa: BLE001
+            log.exception("unhandled error on %s %s", scope.get("method"), scope.get("path"))
+            if not started:
+                response = error_response(400, "malformed_request",
+                                          "the request could not be processed")
+                await response(scope, receive, send)
 
 
-def create_app() -> Starlette:
+def create_app(engine: ResearchEngine | None = None) -> Starlette:
+    """The application; ``engine`` replaces the provider-backed research engine (tests)."""
     routes = [
         Route("/health", control.health, methods=["GET"]),
         Route("/_test/reset", control.reset, methods=["POST"]),
         Route("/_test/clock", control.set_clock, methods=["POST"]),
+        Route("/_test/export", control.export, methods=["GET"]),
+        Route("/_test/import", control.import_, methods=["POST"]),
         Route("/auth/signup", auth.signup, methods=["POST"]),
         Route("/auth/login", auth.login, methods=["POST"]),
         Route("/dossiers", dossiers.list_dossiers, methods=["GET"]),
@@ -51,8 +82,9 @@ def create_app() -> Starlette:
     ]
     app = Starlette(
         routes=routes,
-        exception_handlers={ApiError: _api_error, HTTPException: _http_error,
-                            Exception: _unexpected},
+        exception_handlers={ApiError: _api_error, HTTPException: _http_error},
+        middleware=[Middleware(_Guard)],
     )
     app.state.store = Store()
+    app.state.engine = engine if engine is not None else default_engine()
     return app

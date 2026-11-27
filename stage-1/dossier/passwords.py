@@ -1,8 +1,9 @@
 """Password hashing with scrypt (spec §6: no plaintext storage).
 
-Parameters are sized for the resource limits: n=2**15, r=8 is about 32 MiB and a few tens
-of milliseconds per hash, so 50 concurrent logins stay well inside 3 GiB and the 5 s
-request timeout on 2 vCPU. Hashing runs in a worker thread so the event loop keeps serving.
+Parameters are sized for the resource limits: n=2**14, r=8 is 16 MiB and a few tens of
+milliseconds per hash, so 50 concurrent logins stay well inside 3 GiB and the 5 s request
+timeout, and a reset seeding 100 users well inside 10 s, on 2 vCPU. Each hash records its
+parameters, so they can change without breaking stored hashes. Hashing runs in a worker thread so the event loop keeps serving.
 """
 from __future__ import annotations
 
@@ -13,12 +14,12 @@ import os
 
 from starlette.concurrency import run_in_threadpool
 
-_N, _R, _P, _LEN = 2**15, 8, 1, 32
+_N, _R, _P, _LEN = 2**14, 8, 1, 32
 _MAXMEM = 64 * 1024 * 1024
 
 
 def _derive(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
-    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p,
+    return hashlib.scrypt(password.encode("utf-8", "surrogatepass"), salt=salt, n=n, r=r, p=p,
                           maxmem=_MAXMEM, dklen=_LEN)
 
 

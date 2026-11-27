@@ -25,7 +25,7 @@ async def json_object(request: Request) -> dict[str, Any]:
     raw = await request.body()
     try:
         body = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         raise malformed() from None
     if not isinstance(body, dict):
         raise malformed("request body must be a JSON object")
@@ -34,7 +34,7 @@ async def json_object(request: Request) -> dict[str, Any]:
 
 def _typed(body: dict[str, Any], name: str, kind: type, label: str) -> Any:
     value = body.get(name, _MISSING)
-    if value is _MISSING or value is None:
+    if value is _MISSING:
         raise invalid(f"`{name}` is required")
     # bool is a subclass of int in Python but never a JSON number.
     if not isinstance(value, kind) or (kind is not bool and isinstance(value, bool)):
@@ -53,8 +53,8 @@ def required_list(body: dict[str, Any], name: str) -> list[Any]:
 def check_types(body: dict[str, Any], kinds: dict[str, type]) -> None:
     """400 for any present field of the wrong JSON type, before any 422 is decided."""
     for name, kind in kinds.items():
-        value = body.get(name)
-        if value is None:
+        value = body.get(name, _MISSING)
+        if value is _MISSING:
             continue
         if not isinstance(value, kind) or (kind is not bool and isinstance(value, bool)):
             raise malformed(f"`{name}` has the wrong JSON type")
@@ -62,12 +62,15 @@ def check_types(body: dict[str, Any], kinds: dict[str, type]) -> None:
 
 def query_int(request: Request, name: str, default: int, low: int, high: int | None) -> int:
     """An integer query parameter written as plain decimal digits, within [low, high]."""
-    raw = request.query_params.get(name)
-    if raw is None:
+    values = request.query_params.getlist(name)
+    if not values:
         return default
+    raw = values[0]  # a repeated parameter: the first one counts
     if not _DIGITS.fullmatch(raw):
         raise invalid(f"`{name}` must be written as decimal digits")
-    value = int(raw)
+    # Past 18 digits the exact value cannot matter (every range here is far smaller);
+    # clamping also avoids Python's limit on converting very long digit strings.
+    value = int(raw) if len(raw) <= 18 else 10**18
     if value < low or (high is not None and value > high):
         raise invalid(f"`{name}` is out of range")
     return value

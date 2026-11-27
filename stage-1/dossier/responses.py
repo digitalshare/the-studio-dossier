@@ -11,7 +11,9 @@ class JsonResponse(Response):
     media_type = "application/json; charset=utf-8"
 
     def render(self, content: Any) -> bytes:
-        return json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        # ASCII output escapes every non-ASCII character, lone surrogates from hostile
+        # input included, so rendering can never fail.
+        return json.dumps(content, ensure_ascii=True, separators=(",", ":")).encode("ascii")
 
 
 def no_content() -> Response:
