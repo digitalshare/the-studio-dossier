@@ -151,7 +151,7 @@ Each entry is `id [mark] requirement ‖ proof`.
 - S2-113 [U] POST /_test/import accepts the accepted stage-1 export unchanged (204). ‖ IMP.
 - S2-114 [U] Stage-1 accounts, tokens, ids, states, researched_at, spent_units and idempotent responses survive; a browser signed in before the import stays signed in, with no reload or new screen needed. ‖ IMP with UI session.
 - S2-115 [U] Imported dossiers appear in the list and on their screens. ‖ IMP UI.
-- S2-116 [U] Each imported field gets one candidate for every value that text SERVED to the last ready stage-1 build supports, once per supporting page, excerpt from that text, provider the server of that text. ‖ IMP; compare with the mock LOG served texts of that build. See B-01.
+- S2-116 [U] Each imported field gets one candidate for every value that text SERVED to the last ready stage-1 build supports, once per supporting page, excerpt from that text, provider the server of that text. ‖ IMP; compare with the mock LOG served texts of that build. See B-01. **KNOWN GAP: see D-01.**
 - S2-117 [U] Imported candidates' kind and published_at are as the export records them, else null; a null kind ranks as aggregator. ‖ IMP.
 - S2-118 [U] Imported retrieved_at = the dossier's researched_at. ‖ IMP.
 - S2-119 [U] Imported value, status and citations follow from the imported candidates by the rule (not copied from stage 1). ‖ IMP with two served values → contested.
@@ -236,3 +236,14 @@ Routes to browser text, per page:
 - B-18 Pages with two different texts across providers in one build (static versus browser). Ruling: only the browser text counts; one candidate per (url, value).
 - B-19 Completing on budget. Ruling: a build that cannot read all evidence completes ready with the candidates it has (§9); this is a legitimate limit, not a licence to waste units before reading.
 - B-20 Dossier screen for a domain in a browser route that is invalid. Ruling: show dossier-not-found with an explanation; no crash.
+
+## PRODUCER DECISIONS (binding; they settle the proposals above)
+
+- D-01 (B-01). The stage-1 freeze STANDS: the human's instruction is not to change a stage folder once the next spec is open. Fallback B applies. Stage-2 import derives candidates from the exported citations alone, with kind and published_at null (so aggregator authority), retrieved_at = the dossier's researched_at, and value, status and citations from the selection rule. It must also accept a stage-2-shaped export.
+  - **KNOWN GAP, S2-116** (stage-2.md, "Existing clients after an upgrade"): "one candidate for every value that text the providers served to the dossier's last stage-1 build that completed ready supports". It cannot be met from our stage-1 export.
+  - Evidence: stage-1/dossier/snapshot.py at 03155744 exports for each field only `value` and `citations`. Our stage-1 cites one excerpt a field (MAX_CITATIONS=1). No other served text, kind or publication time is exported, and import may call no provider. So a second served value is lost, a field that should import as contested imports as known, and where the lost value would rank higher the selected value differs too.
+  - Size, as an illustration only: in the stage-1 oracle for epoch 0, 11 fields in 9 of the 12 sample companies have two or more supported values. Each is exposed if the build was served the texts for both values. This is not a measurement of any actual export.
+  - Unaffected: S2-113..115 and S2-117..125 still apply to what the export does carry.
+- D-02. B-02..B-20 are CONFIRMED as proposed. In particular: only browser text makes candidates, and snippets serve discovery only (B-03). A refresh reads only evidence of this build, and previous URLs only order the reads, which closes the R-02 risk (B-06). The R-05 cap on blind reads applies only on the Nimble-only route; with kernel, every returned page is read while budget remains (B-07). Research starts with the first searches in every build, which replaces R-06 (B-08). kernel is the preferred browser-text reader, through WebRouter, falling back to Nimble render (B-10).
+- D-03. The CARRY-OVER table is confirmed as stage-2 rulings: A-02/A-05, A-03, A-04, A-08, A-09/R-04 (429 waits excluded from the 8.8 s), A-18, A-26 (all citations of the selected value; MAX_CITATIONS=1 goes for stage 2), R-02/R-02b, R-05, R-06 and the dry stop, plus the changed S1 entries listed there. These apply to stage-2/ only; stage 1's rulings stay as they are for stage-1/.
+- D-04. The ECONOMY analysis is the target: kernel at 1 unit a page, Nimble render at 3 only as the fallback.
