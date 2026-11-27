@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -31,7 +32,7 @@ from typing import Any
 from dossier.research import FIELD_NAMES, BuildJob, ResearchResult
 from dossier.research.evidence import Evidence
 from dossier.research.gateway import BUDGET_UNITS, EXTRACT_COST, SEARCH_COST, CallFailed
-from dossier.research.gateway import Gateway, Hit
+from dossier.research.gateway import PROVIDER_SLOTS, Gateway, Hit
 from dossier.research.pages import all_sentences, full_text_sentences, snippet_sentences
 from dossier.research.support import STATEMENT_PHRASES, Company, collapse, supported_value
 
@@ -78,6 +79,8 @@ class Settings:
                                        # domain search leaves unsupported
     widen_until_dry: bool = True     # phrase-by-phrase widening of a field stops at an
                                      # answered search that adds no unread page
+    max_blind_reads: int = 3         # ruling R-05: reads per build of pages that do not
+                                     # name the company; negative reads them all (R-05 off)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -93,6 +96,7 @@ class Settings:
             merged_field_search=os.environ.get("DOSSIER_MERGED_FIELD_SEARCH") == "1",
             reread_after_search=os.environ.get("DOSSIER_REREAD_AFTER_SEARCH", "1") != "0",
             widen_until_dry=os.environ.get("DOSSIER_WIDEN_UNTIL_DRY", "1") != "0",
+            max_blind_reads=int(_env_float("DOSSIER_MAX_BLIND_READS", 3)),
         )
 
 
@@ -117,6 +121,10 @@ class _Build:
         self.read: set[str] = set()          # URLs whose full text was asked for
         self.texts: dict[str, list[str]] = {}  # URL -> every sentence of its full text, held
         self.claims: list[Any] = []          # research claims received
+        self.blind_reads = 0                 # reads of pages that do not name the company
+        words = [re.escape(w) for w in self.company.name.split()]
+        self._url_name = re.compile(r"(?<![a-z0-9])" + r"(?:-|_|\+|%20)".join(words)
+                                    + r"(?![a-z0-9])", re.IGNORECASE)
         self.queries: set[str] = set()
         self.started = time.monotonic()
 
@@ -267,7 +275,7 @@ class _Build:
     def _best_unread(self, missing: list[str]) -> list[str]:
         """Up to ``extract_per_field`` unread pages per missing field, best ranked first in
         the search aimed at that field, else in any search."""
-        unread = self._unread()
+        unread = [u for u in self._unread() if self._may_read_early(u)]
         chosen: list[str] = []
         for field in missing:
             query = self._aimed_query(field)
@@ -320,30 +328,49 @@ class _Build:
         """Ruling A-02: a claim whose excerpt the held full page shows to be only part of
         a sentence that does not support the claimed value."""
         excerpt = collapse(claim.excerpt)
-        for sentence in self.texts.get(claim.url, []):
-            if excerpt != sentence and excerpt in sentence:
+        sentences = self.texts.get(claim.url, [])
+        if excerpt in sentences:
+            return False  # a whole sentence of the page
+        for sentence in sentences:
+            if excerpt in sentence:
                 return supported_value(sentence, claim.field, self.company) != \
                     supported_value(excerpt, claim.field, self.company)
         return False
 
     async def _widen(self) -> None:
-        """For fields still unsupported: search further (cheap), then read every page about
-        the company that a search returned and is not read yet (an unknown field must have
-        had all of them read), then search once more phrase by phrase and read what that
-        adds."""
-        # With slow providers, the rounds run together to stay inside the build's time.
-        rounds = [(0, 1, 2)] if self._started_slow() else [(0,), (1,), (2,)]
-        for index, group in enumerate(rounds):
-            missing = self.evidence.missing()
-            if not missing:
+        """For fields still unsupported: search further (cheap) and read every unread page
+        that names the company, then search phrase by phrase and read what that adds; only
+        then, up to ``max_blind_reads`` pages that do not name it (ruling R-05). A slow build
+        merges steps to stay inside its time, but still reads the pages it holds before it
+        spends on phrase searches (R2)."""
+        missing = self.evidence.missing
+        if self._started_slow():
+            if missing():
+                await asyncio.gather(
+                    self._searches([q for r in (0, 1) for f in missing()
+                                    for q in self._widening_queries(r, f)]),
+                    self._read_signalled())
+            if missing():
+                # The pages already held are being read first, so phrase searches may run
+                # alongside the read of what the name searches added (reads reserve first).
+                await asyncio.gather(
+                    self._read_signalled(),
+                    self._searches([q for f in missing() for q in self._widening_queries(2, f)]))
+            if missing():
+                await self._read_signalled(blind=True)
+            return
+        for round_ in (0, 1):
+            if not missing():
                 return
-            if group == (2,) and self.settings.widen_until_dry:
-                await asyncio.gather(*(self._phrase_searches(f) for f in missing))
-            else:
-                await self._searches([q for r in group for f in missing
-                                      for q in self._widening_queries(r, f)])
-            if self.evidence.missing() and index >= len(rounds) - 2:
-                await self._read_all_unread()
+            await self._searches([q for f in missing() for q in self._widening_queries(round_, f)])
+        if missing():
+            await self._read_signalled()
+        if missing() and self.settings.widen_until_dry:
+            await asyncio.gather(*(self._phrase_searches(f) for f in missing()))
+        elif missing():
+            await self._searches([q for f in missing() for q in self._widening_queries(2, f)])
+        if missing():
+            await self._read_signalled(blind=True)
 
     async def _phrase_searches(self, field: str) -> None:
         """The field's phrase-by-phrase searches, one at a time, stopping for this field
@@ -358,32 +385,54 @@ class _Build:
             if self._started_slow():
                 await self._searches(queries[index:])
                 return
-            before = set(self._unread())
+            before = set(self._unread_counted())
             if not await self._searches([query]):
                 continue  # refused, lost or not affordable: it proves nothing
             answered += 1
-            if answered >= MIN_DRY_ANSWERS and not set(self._unread()) - before:
+            if answered >= MIN_DRY_ANSWERS and not set(self._unread_counted()) - before:
                 return
 
     def _started_slow(self) -> bool:
         return time.monotonic() - self.started > SLOW_AFTER_SECONDS
 
-    async def _read_all_unread(self) -> None:
-        """Every unread page a search returned (each search named the company, so each is
-        evidence), the likeliest ones about the company first, as the budget allows."""
-        budget = self.gw.budget
-        room = (BUDGET_UNITS - budget.spent - budget.reserved) // EXTRACT_COST["nimble"]
-        unread = sorted(self._unread(), key=lambda u: not self._about_company(u))
-        await self._read(unread[:max(0, room)])
+    async def _read_signalled(self, blind: bool = False) -> None:
+        """Read every unread page that names the company (R-05), as the budget allows; with
+        ``blind``, then, while a field is still missing, up to the build's remaining blind
+        reads of pages that do not, in rank order."""
+        signalled = [u for u in self._unread() if self._may_read_early(u)]
+        await self._read(signalled[:self._room()])
+        if not blind or not self.evidence.missing():
+            return
+        others = [u for u in self._unread() if not self._signalled(u)]
+        if self.settings.max_blind_reads >= 0:
+            others = others[:max(0, self.settings.max_blind_reads - self.blind_reads)]
+        others = others[:self._room()]
+        self.blind_reads += len(others)
+        await self._read(others)
 
-    def _about_company(self, url: str) -> bool:
-        """Whether a search naming the company's domain returned the page (the provider
-        ranks the company's own pages first for such a search), or its snippet names the
-        company."""
-        if any(url in urls for query, urls in self.ranking.items()
-               if self.company.domain in query.split()):
+    def _room(self) -> int:
+        budget = self.gw.budget
+        return max(0, (BUDGET_UNITS - budget.spent - budget.reserved) // EXTRACT_COST["nimble"])
+
+    def _may_read_early(self, url: str) -> bool:
+        """Whether a page may be read before the blind reads: it names the company, or
+        R-05 is off."""
+        return self.settings.max_blind_reads < 0 or self._signalled(url)
+
+    def _unread_counted(self) -> list[str]:
+        """Unread pages that count as new for the dry stop (R-05: those naming the company)."""
+        return [u for u in self._unread() if self._may_read_early(u)]
+
+    def _signalled(self, url: str) -> bool:
+        """Ruling R-05: a returned page names the company in its URL (the domain in the host
+        or path, or the name's words joined by -, _, + or %20), title or snippet."""
+        parts = urlsplit(url)
+        location = f"{parts.hostname or ''}{parts.path}".lower()
+        if self.company.domain in location or self._url_name.search(location):
             return True
-        return bool(self.company.name_or_domain.search(self.hits[url].snippet))
+        hit = self.hits.get(url)
+        return hit is not None and bool(self.company.name_or_domain.search(hit.title)
+                                        or self.company.name_or_domain.search(hit.snippet))
 
 
 def _live_endpoint() -> bool:
@@ -401,6 +450,7 @@ class WebEngine:
     def __init__(self, settings: Settings | None = None) -> None:
         self._settings = settings or Settings.from_env()
         self._router: Any = None
+        self._slots: asyncio.Semaphore | None = None  # created on the serving event loop
         self._tavily = bool(os.environ.get("TAVILY_API_KEY"))
 
     def _get_router(self) -> Any:
@@ -430,8 +480,10 @@ class WebEngine:
         except Exception:  # noqa: BLE001 - e.g. no credential: no call can be made
             log.exception("cannot build the WebRouter client")
             return job.result()
+        if self._slots is None:
+            self._slots = asyncio.Semaphore(PROVIDER_SLOTS)
         gateway = Gateway(router, job, deadline, self._settings.call_timeout, self._tavily,
-                          live=_live_endpoint())
+                          live=_live_endpoint(), slots=self._slots)
         build = _Build(gateway, job, self._settings)
         try:
             await asyncio.wait_for(build.run(), max(1.0, gateway.remaining()))

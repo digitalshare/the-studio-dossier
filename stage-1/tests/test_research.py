@@ -110,7 +110,7 @@ class FakeRouter:
     async def search(self, query, **kwargs):
         self.calls.append(("search", query))
         self._gate("search")
-        results = [SimpleNamespace(url=p["url"], content=prose_of(p["text"])[:300],
+        results = [SimpleNamespace(url=p["url"], title="", content=prose_of(p["text"])[:300],
                                    description=None) for p in self.pages[:10]]
         return SimpleNamespace(results=results)
 

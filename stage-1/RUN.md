@@ -1,5 +1,8 @@
 # Dossier — stage 1
 
+An HTTP service that researches companies by web domain and keeps a dossier of six cited
+fields (spec `stage-1.md`).
+
 ## Build and start
 
 From this folder:
@@ -26,7 +29,34 @@ docker run --rm --network dossier -p 8080:8080 \
 ```
 
 Against the live providers, pass a real `NIMBLE_API_KEY` and leave `NIMBLE_BASE_URL` unset
-(never set it to an empty string).
+(never set it to an empty string; an empty value is removed before the SDK sees it).
+
+## Environment
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `8080` | Port to listen on (`0.0.0.0`) |
+| `NIMBLE_API_KEY` | — | Nimble credential; without it builds end `failed` |
+| `NIMBLE_BASE_URL` | Nimble's live endpoint | Nimble endpoint (the mock's `/nimble` route in tests) |
+| `TAVILY_API_KEY` | — | Optional; enables Tavily as the domain-search fallback |
+| `TAVILY_BASE_URL` | Tavily's endpoint | Passed to WebRouter as `provider_config["tavily"]["api_base_url"]` |
+
+Research strategy knobs (the defaults are the measured best; see "Research" below):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DOSSIER_COMBINED_SEARCH` | `1` | With the domain search, one search naming every field's key word |
+| `DOSSIER_FIELD_SEARCHES` | `1` | One search aimed at each still-unsupported field |
+| `DOSSIER_EXTRACT_PER_FIELD` | `1` | Pages read in full per unsupported field before research |
+| `DOSSIER_MERGED_FIELD_SEARCH` | `0` | One search for all unsupported fields instead of one each (measured worse) |
+| `DOSSIER_WIDEN_UNTIL_DRY` | `1` | A field's phrase-by-phrase widening stops, after at least two answered searches, at an answered search that adds no unread page naming the company |
+| `DOSSIER_MAX_BLIND_READS` | `3` | Ruling R-05: reads per build of returned pages that do not name the company, done last; a negative value reads them all |
+| `DOSSIER_MAX_CITATIONS` | `1` | Excerpts cited per field (fewer cited pages make a refresh's re-read cheaper) |
+| `DOSSIER_REREAD_AFTER_SEARCH` | `1` | On a refresh, re-read cited pages only for fields the domain search leaves unsupported (at once with it when the provider is slow; ruling R-02b) |
+| `DOSSIER_SHORT_SNIPPET_IS_WHOLE` | `0` | Treat a lite snippet under 300 characters as the whole prose (the mock's rule; not true of the live provider) |
+| `DOSSIER_TAVILY_FALLBACK` | `1` | Domain search via Tavily when Nimble refuses it (needs `TAVILY_API_KEY`) |
+| `DOSSIER_CALL_TIMEOUT` | `40` | Seconds per provider request (at least 30) |
+| `DOSSIER_BUILD_SECONDS` | `270` | The engine's own end for a build (150 to 280; a 290 s backstop ends every build) |
 
 ## Stack and why
 
@@ -55,12 +85,12 @@ Against the live providers, pass a real `NIMBLE_API_KEY` and leave `NIMBLE_BASE_
 | `dossier/routes/auth.py` | `/auth/signup`, `/auth/login` |
 | `dossier/routes/dossiers.py` | `/dossiers…` endpoints and their order of checks |
 | `dossier/idempotency.py` | Replay / key-reuse decisions for the two idempotent write paths |
-| `dossier/builds.py` | Background builds: one task per build, spend charged as calls are made |
+| `dossier/builds.py` | Background builds: one task per build, spend charged once known, 290 s backstop |
 | `dossier/research/__init__.py` | The engine interface (`ResearchEngine`, `BuildJob`) and result types |
 | `dossier/research/support.py` | Appendix A: sentences, formats, and when an excerpt supports a value |
 | `dossier/research/pages.py` | Page texts: header vs prose, which sentences of a cut snippet are whole |
 | `dossier/research/evidence.py` | Supported excerpts gathered by a build; value choice; research-claim checks |
-| `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries |
+| `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries, timing rules |
 | `dossier/research/engine.py` | The research strategy: which call to make next, cheapest first |
 | `dossier/snapshot.py` | Export/import of the whole state |
 | `dossier/store.py` | The in-memory `State` (users, tokens, dossiers, stored responses) and the `Store` that swaps it |
@@ -69,7 +99,7 @@ Against the live providers, pass a real `NIMBLE_API_KEY` and leave `NIMBLE_BASE_
 | `dossier/inputs.py` | JSON body, typed fields, query integers, bearer token, `Idempotency-Key` |
 | `dossier/errors.py`, `dossier/responses.py` | Error envelope and JSON responses |
 | `dossier/passwords.py` | scrypt hashing |
-| `tests/` | In-process API tests with a fake research engine (not part of the image) |
+| `tests/` | In-process tests: API with a fake engine, research with a fake WebRouter (not part of the image) |
 
 Reset and import build a fresh `State`, swap it in and cancel the builds of the old one;
 work that started before keeps a reference to the old state, so nothing it writes
@@ -82,22 +112,58 @@ from this folder.
 ## Research
 
 A build reaches providers only through WebRouter (`web_router`, in process), Nimble by
-default; Tavily is used only as a fallback for the domain search when `TAVILY_API_KEY` is
-set and Nimble cannot answer. The order of calls, cheapest first, is documented at the top
-of `dossier/research/engine.py`; a build stops as soon as every field is supported.
+default. It climbs from the cheapest reads to the dearest and stops as soon as every field
+has a supporting excerpt (the full order is at the top of `dossier/research/engine.py`):
 
-Strategy knobs (environment variables; the defaults are the measured best):
+1. The search whose query is exactly the domain (lite, 1 unit), with one more lite search
+   naming every field's key word; on a refresh, a re-read of the URLs the last ready build
+   cited for fields the domain search left unsupported (ruling R-02b).
+2. One lite search aimed at each unsupported field, and the full text (extract, 1 unit) of
+   its best-ranked unread page that names the company.
+3. One Nimble research run asking all six fields (25 units), only if a field is still
+   unsupported.
+4. Widening for fields still unsupported: further searches by domain, by name, then phrase
+   by phrase; the full text of every unread returned page that names the company (in its
+   URL, title or snippet); then up to three pages that do not (ruling R-05). Pages already
+   held are always read before further phrase searches spend the budget.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `DOSSIER_COMBINED_SEARCH` | `1` | With the domain search, one search naming every field's key word |
-| `DOSSIER_FIELD_SEARCHES` | `1` | One search aimed at each still-unsupported field |
-| `DOSSIER_EXTRACT_PER_FIELD` | `1` | Pages read in full per unsupported field before research |
-| `DOSSIER_SHORT_SNIPPET_IS_WHOLE` | `0` | Treat a lite snippet under 300 characters as the whole prose (the mock's rule; not true of the live provider) |
-| `DOSSIER_TAVILY_FALLBACK` | `1` | Domain search via Tavily when Nimble refuses it |
-| `DOSSIER_MAX_CITATIONS` | `1` | Excerpts cited per field (fewer cited pages make a refresh's re-read cheaper) |
-| `DOSSIER_REREAD_AFTER_SEARCH` | `1` | On a refresh, re-read cited pages only for fields the domain search leaves unsupported (at once with it when the provider is slow; ruling R-02b) |
-| `DOSSIER_MERGED_FIELD_SEARCH` | `0` | One search for all unsupported fields instead of one each (measured worse) |
-| `DOSSIER_WIDEN_UNTIL_DRY` | `1` | Phrase-by-phrase widening of a field stops, after at least two answered searches, at an answered search that adds no unread page |
-| `DOSSIER_CALL_TIMEOUT` | `40` | Seconds per provider request (at least 30) |
-| `DOSSIER_BUILD_SECONDS` | `270` | The engine's own end for a build (150 to 280) |
+How support, cost and time are decided:
+
+- **Support** is Appendix A exactly (`support.py`): candidates are whole sentences of a
+  page's prose, header stripped (A-01, A-05, A-06); in a snippet only sentences that end
+  visibly inside it count, and an ellipsis marks a cut (A-02). A research claim counts only
+  when its own excerpt supports the claimed value, and not when a held page shows the
+  excerpt to be part of a sentence that does not (A-02, A-04). With several supported
+  values the choice is deterministic (A-26).
+- **Cost** (`gateway.py`): every call's units are reserved against the 80-unit budget
+  before it starts, in-flight calls included, and recorded once known. SDK retries are off,
+  so every attempt is priced: a 429/5xx refusal costs 0 and is retried after 1.1 s (up to
+  4 attempts); a timeout or lost connection costs its table price; an extract with no page
+  is charged but is not a success (A-08). A research run is started once, charged 25 when
+  accepted and never restarted. At most 32 provider requests are in flight across all
+  builds, below the SDK's connection pool, so many builds at once never queue in the pool.
+- **Time**: against fast endpoints (every answer within 1 s, not the live endpoint) no call
+  starts after 8.8 s (ruling R-04, spec §8's 10 s bound); otherwise ruling A-09 holds
+  (requests of at least 30 s, research waited up to 240 s, no cut before 120 s, the engine
+  ends at 270 s and every build by 290 s). A build that is slow before widening merges its
+  widening steps to stay inside its time.
+- **Reset/import** cancel running builds; all engine work is asyncio tasks, so no provider
+  call follows (A-22).
+
+## Known gaps
+
+- **Live research excerpts (N3).** WebRouter gives a Nimble research claim an excerpt only
+  when the run's output carries `trust` data, and nimble-python 1.6's `agents.run` has no
+  parameter to request it. A live run without trust yields citations with no excerpt, so
+  no research claim can be asserted; search-found evidence is unaffected. The mock always
+  returns trust data.
+- **R-02b refresh risk.** On a refresh, a sentence still served at a URL the last ready
+  build cited counts as evidence again, even if no search of this build returns that page
+  and research no longer claims it.
+- **Stopping rules.** The bounded dry stop and the three blind reads (R-05) end the search
+  for a field before every possible company-naming query has been tried; on an unseen
+  corpus this can leave a field unknown that a further query would have found (never an
+  unsupported value).
+- **Mock snippet rule.** A lite snippet shorter than 300 characters is the whole prose on
+  the mock but not provably so live, so the service does not rely on it by default
+  (`DOSSIER_SHORT_SNIPPET_IS_WHOLE=0`); it reads such pages in full when a field needs it.

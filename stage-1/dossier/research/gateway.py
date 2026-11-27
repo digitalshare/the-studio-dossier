@@ -41,6 +41,11 @@ MIN_CALL_SECONDS = 30.0    # no call starts with less than this left (ruling A-0
 RESEARCH_SECONDS = 240.0   # how long a research run is waited for (live runs take minutes)
 FAST_ANSWER = 1.0          # ruling R-04: while every answer arrives within this, the build
 FAST_CUTOFF = 8.8          # starts no call or attempt after this many seconds
+FIRST_LOOK_SECONDS = 0.5   # the first look at an accepted research run, even past the cut-off
+MAX_STATUS_RECHECKS = 30   # refused or unreadable status checks of one run before giving up
+# Provider requests in flight across all builds: below the SDK's connection pool (100), so
+# a request never waits in the pool (where a pool timeout would look like a lost call).
+PROVIDER_SLOTS = 32
 
 
 class CallFailed(Exception):
@@ -55,8 +60,9 @@ class CallFailed(Exception):
 
 @dataclass(frozen=True)
 class Hit:
-    """One lite search result: its URL and the snippet served for it."""
+    """One lite search result: its URL, title and the snippet served for it."""
     url: str
+    title: str
     snippet: str
     provider: str
 
@@ -97,8 +103,9 @@ class Gateway:
     """The provider calls of one build."""
 
     def __init__(self, router: Any, job: BuildJob, deadline: float, call_timeout: float,
-                 tavily: bool, live: bool) -> None:
+                 tavily: bool, live: bool, slots: asyncio.Semaphore) -> None:
         self._router = router
+        self._slots = slots  # shared by every build: provider requests in flight
         self._job = job
         self.budget = Budget(job)
         self._deadline = deadline
@@ -144,10 +151,13 @@ class Gateway:
                 await asyncio.sleep(RETRY_WAIT_SECONDS)
             if self.out_of_time() or not self.budget.reserve(cost):
                 raise CallFailed(f"{what}: no budget or time left")
-            started = time.monotonic()
+            sent = False
             try:
-                result = await asyncio.wait_for(
-                    call(), min(self._call_timeout + 5, self.remaining()))
+                async with self._slots:
+                    sent = True
+                    started = time.monotonic()
+                    result = await asyncio.wait_for(
+                        call(), min(self._call_timeout + 5, self.remaining()))
             except ExtractFailedError:
                 self._timed(started)
                 self._answered.add(method)
@@ -172,7 +182,7 @@ class Gateway:
                 self.budget.settle(cost, charged=True)
                 raise CallFailed(f"{what}: no answer", lost=True) from exc
             except asyncio.CancelledError:
-                self.budget.settle(cost, charged=True)  # sent: it costs (spec §9)
+                self.budget.settle(cost, charged=sent)  # once sent, it costs (spec §9)
                 raise
             self._timed(started)
             self._answered.add(method)
@@ -193,7 +203,8 @@ class Gateway:
         response = await self._attempt(SEARCH_COST[(provider, "lite")], call,
                                        f"search {query!r} via {provider}",
                                        (provider, "search"), retries)
-        return [Hit(url=r.url, snippet=r.content or r.description or "", provider=provider)
+        return [Hit(url=r.url, title=r.title or "", snippet=r.content or r.description or "",
+                    provider=provider)
                 for r in (response.results if response is not None else [])]
 
     async def extract(self, url: str, provider: str = "nimble") -> str | None:
@@ -239,13 +250,19 @@ class Gateway:
 
     async def _research_result(self, run: Any, what: str) -> Any:
         """The accepted run's answer. A refused or lost status check of a run still queued
-        or running is asked again; a run that ended without an answer (failed or cancelled)
-        is not waited for."""
+        or running is asked again, a bounded number of times; a run that ended without an
+        answer (failed or cancelled) is not waited for. The first look is always taken (an
+        answer that came with the start costs nothing to read); later ones stop at the
+        fast-regime cut-off (R-04)."""
         give_up = time.monotonic() + min(RESEARCH_SECONDS, max(self.remaining() - 1, 1))
-        while True:
+        for check in range(1 + MAX_STATUS_RECHECKS):
             left = give_up - time.monotonic()
-            if left <= 0 or (self._fast and time.monotonic() - self.started > FAST_CUTOFF):
-                raise CallFailed(f"{what}: no result in time")
+            if self._fast:
+                left = min(left, max(FAST_CUTOFF - (time.monotonic() - self.started), 0))
+                if check == 0:
+                    left = max(left, FIRST_LOOK_SECONDS)
+            if left <= 0:
+                break
             started = time.monotonic()
             try:
                 answer = await asyncio.wait_for(run.aresult(timeout=None), left)
@@ -262,3 +279,4 @@ class Gateway:
             except (asyncio.TimeoutError, WebRouterError) as exc:
                 raise CallFailed(f"{what}: no result in time") from exc
             await asyncio.sleep(RETRY_WAIT_SECONDS)
+        raise CallFailed(f"{what}: no result in time")
