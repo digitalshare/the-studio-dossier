@@ -37,17 +37,28 @@ def _summary(dossier: Dossier) -> dict[str, Any]:
 
 
 def _field(dossier: Dossier, name: str) -> dict[str, Any]:
-    finding = dossier.finding(name)
-    if finding is None:
-        return {"value": None, "status": "unknown", "citations": []}
-    citations = [{"url": c.url, "excerpt": c.excerpt, "provider": c.provider}
-                 for c in finding.citations]
-    return {"value": finding.value, "status": "known", "citations": citations}
+    """A field as the API shows it (stage 2): the selected value, its status, the
+    citations of every candidate with that value, and every candidate in rank order."""
+    shown = dossier.field_view(name)
+    retrieved_at = format_rfc3339(dossier.researched_at)
+    selected = shown.candidates[0] if shown.candidates else None
+    return {
+        "value": shown.value,
+        "status": shown.status,
+        "citations": [{"url": c.url, "excerpt": c.excerpt, "provider": c.provider}
+                      for c in shown.citations],
+        "candidates": [{"value": c.value, "url": c.url, "excerpt": c.excerpt,
+                        "provider": c.provider, "kind": c.kind,
+                        "published_at": c.published_at, "retrieved_at": retrieved_at,
+                        "selected": c is selected}
+                       for c in shown.candidates],
+    }
 
 
 def _legal_name(dossier: Dossier) -> str | None:
-    finding = dossier.finding("legal_name")
-    return None if finding is None else str(finding.value)
+    """The selected legal name, or None."""
+    value = dossier.field_view("legal_name").value
+    return None if value is None else str(value)
 
 
 def _detail(dossier: Dossier) -> dict[str, Any]:

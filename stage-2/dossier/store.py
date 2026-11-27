@@ -18,7 +18,8 @@ from datetime import datetime
 from typing import Any
 
 from dossier.clock import Clock
-from dossier.research import Finding
+from dossier.research import Candidates
+from dossier.research.selection import FieldView, view
 
 
 @dataclass
@@ -41,8 +42,9 @@ class Dossier:
     domain: str
     # The outcome of the latest completed build, or None before the first one completes.
     outcome: str | None = None
-    # The fields of the last build that completed ready; a missing name is unknown.
-    fields: dict[str, Finding] = field(default_factory=dict)
+    # The candidates of the last build that completed ready (or were imported);
+    # a missing field has none and is unknown.
+    fields: Candidates = field(default_factory=dict)
     researched_at: datetime | None = None
     spent_completed: int = 0  # units spent by builds that have completed
     build: RunningBuild | None = None
@@ -57,8 +59,9 @@ class Dossier:
     def spent_units(self) -> int:
         return self.spent_completed + (self.build.spent if self.build else 0)
 
-    def finding(self, name: str) -> Finding | None:
-        return self.fields.get(name)
+    def field_view(self, name: str) -> FieldView:
+        """The field as the selection rule shows it."""
+        return view(self.fields.get(name, ()))
 
 
 @dataclass

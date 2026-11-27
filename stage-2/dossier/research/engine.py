@@ -33,7 +33,8 @@ from dossier.research import FIELD_NAMES, BuildJob, ResearchResult
 from dossier.research.evidence import Evidence
 from dossier.research.gateway import BUDGET_UNITS, EXTRACT_COST, SEARCH_COST, CallFailed
 from dossier.research.gateway import PROVIDER_SLOTS, Gateway, Hit
-from dossier.research.pages import all_sentences, full_text_sentences, snippet_sentences
+from dossier.research.pages import all_sentences, full_text_sentences, page_meta
+from dossier.research.pages import snippet_sentences
 from dossier.research.support import STATEMENT_PHRASES, Company, collapse, supported_value
 
 log = logging.getLogger("dossier.research")
@@ -73,7 +74,6 @@ class Settings:
                                      # so calls may start for the first 120 s)
     short_snippet_is_whole: bool = False  # a snippet shorter than 300 chars is all prose
     tavily_fallback: bool = True     # domain search via Tavily if Nimble cannot answer
-    max_citations: int = 1           # excerpts cited per field
     merged_field_search: bool = False  # step 2 as one search for all missing fields
     reread_after_search: bool = True   # refresh: re-read cited URLs only for fields the
                                        # domain search leaves unsupported
@@ -92,7 +92,6 @@ class Settings:
             build_seconds=min(280.0, max(150.0, _env_float("DOSSIER_BUILD_SECONDS", 270.0))),
             short_snippet_is_whole=os.environ.get("DOSSIER_SHORT_SNIPPET_IS_WHOLE") == "1",
             tavily_fallback=os.environ.get("DOSSIER_TAVILY_FALLBACK", "1") != "0",
-            max_citations=int(_env_float("DOSSIER_MAX_CITATIONS", 1)),
             merged_field_search=os.environ.get("DOSSIER_MERGED_FIELD_SEARCH") == "1",
             reread_after_search=os.environ.get("DOSSIER_REREAD_AFTER_SEARCH", "1") != "0",
             widen_until_dry=os.environ.get("DOSSIER_WIDEN_UNTIL_DRY", "1") != "0",
@@ -118,7 +117,7 @@ class _Build:
         self.job = job
         self.settings = settings
         self.company = Company(job.domain)
-        self.evidence = Evidence(self.company, settings.max_citations)
+        self.evidence = Evidence(self.company)
         self.hits: dict[str, Hit] = {}       # every URL a search returned, first hit kept
         self.ranking: dict[str, list[str]] = {}  # query -> result URLs, best first
         self.read: set[str] = set()          # URLs whose full text was asked for
@@ -132,7 +131,7 @@ class _Build:
         self.started = time.monotonic()
 
     def _publish(self) -> None:
-        self.job.fields = self.evidence.findings()
+        self.job.fields = self.evidence.candidates()
 
     # Steps
 
@@ -180,9 +179,9 @@ class _Build:
         await asyncio.gather(search, self._read(self._cited(list(FIELD_NAMES))))
 
     def _cited(self, fields: list[str]) -> list[str]:
-        """One URL per field that the last ready build cited for it, preferring URLs
-        cited for several fields, so a refresh re-reads as few pages as it can."""
-        cited = {name: [c.url for c in f.citations] for name, f in self.job.previous.items()}
+        """One URL per field among the last ready build's candidates for it, preferring
+        URLs shared by several fields, so a refresh re-reads as few pages as it can."""
+        cited = {name: [c.url for c in found] for name, found in self.job.previous.items()}
         shared: dict[str, int] = {}
         for urls in cited.values():
             for url in set(urls):
@@ -306,7 +305,7 @@ class _Build:
             self.texts[url] = all_sentences(text)
             # The whole page replaces what its snippet suggested, and shows whether a
             # research claim citing it quoted only part of a sentence (A-02).
-            self.evidence.replace_page(url, "nimble", full_text_sentences(text))
+            self.evidence.replace_page(url, "nimble", full_text_sentences(text), page_meta(text))
             for claim in self.claims:
                 if claim.url == url and self._cut_from_unsupporting(claim):
                     self.evidence.drop(claim.field, url, collapse(claim.excerpt))

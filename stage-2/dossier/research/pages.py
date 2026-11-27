@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import re
 
+from dossier.clock import parse_rfc3339
+from dossier.research import KINDS
 from dossier.research.support import collapse, split_line, split_prose
 
 # Header names this service knows; a leading line naming one is never cited, even in a
@@ -40,6 +42,37 @@ def prose_of(text: str) -> str:
         if not line.strip():
             return "\n".join(lines[index + 1:])
     return ""  # header only
+
+
+def header_lines(text: str) -> list[tuple[str, str]]:
+    """The (name, value) pairs of a full page text's header, in order."""
+    lines = text.splitlines()
+    if not lines or not is_header_line(lines[0]):
+        return []
+    pairs = []
+    for line in lines:
+        if not line.strip():
+            break
+        name, _, value = line.partition(":")
+        pairs.append((name.strip(), value.strip()))
+    return pairs
+
+
+def page_meta(text: str) -> tuple[str | None, str | None]:
+    """The page's ``Kind`` (one of the four kinds, exactly) and ``Published`` (an RFC 3339
+    timestamp, as written) from its header lines; the first such line counts, and a
+    missing or invalid value is None."""
+    kind = published = None
+    seen: set[str] = set()
+    for name, value in header_lines(text):
+        if name in seen:
+            continue
+        seen.add(name)
+        if name == "Kind" and value in KINDS:
+            kind = value
+        elif name == "Published" and parse_rfc3339(value) is not None:
+            published = value
+    return kind, published
 
 
 def looks_like_header(line: str) -> bool:

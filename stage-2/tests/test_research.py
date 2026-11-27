@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from web_router import ExtractFailedError, ProviderError
 
-from dossier.research import BuildJob, Citation, Finding
+from dossier.research import BuildJob, Candidate
 from dossier.research.engine import Settings, WebEngine
 from dossier.research.evidence import Evidence, normalise_claim
 from dossier.research.pages import full_text_sentences, prose_of, snippet_sentences
@@ -71,7 +71,7 @@ def test_research_claims_need_their_own_support():
                                   "Dana Ruiz is the CEO of Acme Robotics.")
     assert evidence.add_claim("funding_total", "$12M", "https://x.test/b",
                               "Acme Robotics has raised 12 million dollars.")
-    assert evidence.findings()["funding_total"].value == 12000000
+    assert evidence.candidates()["funding_total"][0].value == 12000000
     assert normalise_claim("headcount_range", "about 120") == "51-200"
     assert normalise_claim("founded_year", "2014") == 2014
 
@@ -173,7 +173,7 @@ def test_support_beyond_the_snippet_is_read_in_full():
     router = FakeRouter([_page("https://acme-robotics.test/history",
                                filler + "\nAcme Robotics was founded in 2014.")])
     result, _ = run_engine(router)
-    assert result.fields["founded_year"].value == 2014
+    assert result.fields["founded_year"][0].value == 2014
     assert ("extract", "https://acme-robotics.test/history") in router.calls
 
 
@@ -204,8 +204,9 @@ def test_nothing_answering_fails_the_build():
 
 
 def test_refresh_rereads_the_cited_urls():
-    previous = {"founded_year": Finding(2014, (Citation(
-        "https://acme-robotics.test/hidden", "Acme Robotics was founded in 2014.", "nimble"),))}
+    previous = {"founded_year": (Candidate(
+        2014, "https://acme-robotics.test/hidden", "Acme Robotics was founded in 2014.",
+        "nimble", "own", None),)}
     pages = FULL[:1] + [_page("https://acme-robotics.test/hidden",
                               "Acme Robotics was founded in 2014.")]
     router = FakeRouter(pages)
@@ -219,7 +220,7 @@ def test_refused_status_check_never_restarts_a_run():
                "excerpt": "Dana Ruiz is the CEO of Acme Robotics."}]
     router = FakeRouter(pages, claims, refuse={"research-result": 2})
     result, spent = run_engine(router)
-    assert result.fields["ceo"].value == "Dana Ruiz"
+    assert result.fields["ceo"][0].value == "Dana Ruiz"
     assert sum(1 for c in router.calls if c[0] == "research") == 1
     research_units = spent - len([c for c in router.calls if c[0] in ("search", "extract")])
     assert research_units == 25
@@ -256,8 +257,9 @@ def test_cancelling_a_refresh_stops_its_domain_search():
             raise _refusal(500)  # refused: the search would retry if left running
 
     router = Slow(FULL)
-    previous = {"ceo": Finding("Dana Ruiz", (Citation(
-        "https://acme-robotics.test/team", "Dana Ruiz is the CEO of Acme Robotics.", "nimble"),))}
+    previous = {"ceo": (Candidate(
+        "Dana Ruiz", "https://acme-robotics.test/team", "Dana Ruiz is the CEO of Acme Robotics.",
+        "nimble", "own", None),)}
 
     async def body():
         engine = WebEngine(Settings())
@@ -296,7 +298,7 @@ def test_a_research_run_that_failed_is_not_waited_for():
     result, _ = run_engine(router)
     assert _time.monotonic() - started < 5
     assert sum(1 for c in router.calls if c[0] == "research-result") == 1
-    assert result.fields["founded_year"].value == 2014
+    assert result.fields["founded_year"][0].value == 2014
 
 
 def test_fast_regime_stops_starting_calls_at_the_cutoff(monkeypatch):
@@ -334,4 +336,4 @@ def test_a_research_run_still_queued_is_waited_for(monkeypatch):
 
     router = Queued([_page("https://acme-robotics.test/p", "Acme Robotics makes arms.")])
     result, _ = run_engine(router)
-    assert result.fields["founded_year"].value == 2008
+    assert result.fields["founded_year"][0].value == 2008

@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from dossier.app import create_app
-from dossier.research import Citation, Finding, ResearchResult
+from dossier.research import Candidate, ResearchResult
 
 NOW = "2026-03-01T09:00:00+00:00"
 FIXTURE = {"now": NOW, "users": [
@@ -20,9 +20,9 @@ FIXTURE = {"now": NOW, "users": [
     {"id": "u_bob", "email": "bob@example.com", "password": "correct horse", "display_name": "Bob"},
 ]}
 ACME = "acme-robotics.test"
-LEGAL = Finding("Acme Robotics, Inc.", (Citation(
-    "https://acme-robotics.test/about",
-    "Acme Robotics is registered as Acme Robotics, Inc. in Delaware.", "nimble"),))
+LEGAL = (Candidate("Acme Robotics, Inc.", "https://acme-robotics.test/about",
+                   "Acme Robotics is registered as Acme Robotics, Inc. in Delaware.", "nimble",
+                   "own", None),)
 
 
 class FakeEngine:
@@ -116,7 +116,7 @@ def test_create_build_and_read():
         g = (await api.get(ACME)).json()
         assert g["state"] == "building" and g["researched_at"] is None
         assert g["spent_units"] == 3
-        assert all(f == {"value": None, "status": "unknown", "citations": []}
+        assert all(f == {"value": None, "status": "unknown", "citations": [], "candidates": []}
                    for f in g["fields"].values())
         assert list(g["fields"]) == ["legal_name", "hq_city", "ceo", "founded_year",
                                      "headcount_range", "funding_total"]
@@ -316,8 +316,8 @@ def test_invalid_import_is_422_and_changes_nothing(envelope):
 
 def test_list_filter_order_and_paging():
     async def t(api):
-        api.engine.results["zeta.test"] = ResearchResult(True, {"legal_name": Finding(
-            "Zeta Zürich AG", LEGAL.citations)})
+        api.engine.results["zeta.test"] = ResearchResult(True, {"legal_name": (Candidate(
+            "Zeta Zürich AG", LEGAL[0].url, LEGAL[0].excerpt, "nimble", "own", None),)})
         for i, d in enumerate(["b-c.test", "zeta.test", "b.test", "a.test"]):
             await api.create(d, key=f"k{i}")
         await api.settle()

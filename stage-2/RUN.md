@@ -1,14 +1,15 @@
-# Dossier — stage 1
+# Dossier — stage 2
 
-An HTTP service that researches companies by web domain and keeps a dossier of six cited
-fields (spec `stage-1.md`).
+An HTTP service that researches companies by web domain and keeps a dossier of six fields,
+each with every candidate value its evidence supports and the one a fixed rule selects
+(specs `stage-1.md` and `stage-2.md`).
 
 ## Build and start
 
 From this folder:
 
 ```sh
-docker build -t dossier-stage1 . && docker run --rm -e PORT=8080 -p 8080:8080 dossier-stage1
+docker build -t dossier-stage2 . && docker run --rm -e PORT=8080 -p 8080:8080 dossier-stage2
 ```
 
 `GET http://localhost:8080/health` answers `{"status": "ok"}` within a couple of seconds.
@@ -25,7 +26,7 @@ docker run --rm --network dossier -p 8080:8080 \
   -e PORT=8080 \
   -e NIMBLE_API_KEY=local -e NIMBLE_BASE_URL=http://web:8080/nimble \
   -e TAVILY_API_KEY=local -e TAVILY_BASE_URL=http://web:8080/tavily \
-  dossier-stage1
+  dossier-stage2
 ```
 
 Against the live providers, pass a real `NIMBLE_API_KEY` and leave `NIMBLE_BASE_URL` unset
@@ -51,7 +52,6 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `DOSSIER_MERGED_FIELD_SEARCH` | `0` | One search for all unsupported fields instead of one each (measured worse) |
 | `DOSSIER_WIDEN_UNTIL_DRY` | `1` | A field's phrase-by-phrase widening stops, after at least two answered searches, at an answered search that adds no unread page naming the company |
 | `DOSSIER_MAX_BLIND_READS` | `3` | Ruling R-05: reads per build of returned pages that do not name the company, done last; a negative value reads them all |
-| `DOSSIER_MAX_CITATIONS` | `1` | Excerpts cited per field (fewer cited pages make a refresh's re-read cheaper) |
 | `DOSSIER_REREAD_AFTER_SEARCH` | `1` | On a refresh, re-read cited pages only for fields the domain search leaves unsupported (at once with it when the provider is slow; ruling R-02b) |
 | `DOSSIER_SHORT_SNIPPET_IS_WHOLE` | `0` | Treat a lite snippet under 300 characters as the whole prose (the mock's rule; not true of the live provider) |
 | `DOSSIER_TAVILY_FALLBACK` | `1` | Domain search via Tavily when Nimble refuses it (needs `TAVILY_API_KEY`) |
@@ -89,7 +89,8 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/research/__init__.py` | The engine interface (`ResearchEngine`, `BuildJob`) and result types |
 | `dossier/research/support.py` | Appendix A: sentences, formats, and when an excerpt supports a value |
 | `dossier/research/pages.py` | Page texts: header vs prose, which sentences of a cut snippet are whole |
-| `dossier/research/evidence.py` | Supported excerpts gathered by a build; value choice; research-claim checks |
+| `dossier/research/evidence.py` | Supported excerpts gathered by a build, as candidates (one per page and value); research-claim checks |
+| `dossier/research/selection.py` | The selection rule (authority, recency, URL, provider, value) and known / contested / unknown |
 | `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries, timing rules |
 | `dossier/research/engine.py` | The research strategy: which call to make next, cheapest first |
 | `dossier/snapshot.py` | Export/import of the whole state |

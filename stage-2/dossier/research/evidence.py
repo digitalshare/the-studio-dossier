@@ -1,8 +1,10 @@
-"""The evidence a build has gathered, and the field values it supports.
+"""The evidence a build has gathered, and the candidates it supports.
 
-Every candidate excerpt goes through Appendix A (``support.supported_value``); only
-excerpts that support a value are kept, each with the URL and provider that served it.
-A research claim counts only when its own excerpt supports the claimed value (ruling A-04).
+Every excerpt goes through Appendix A (``support.supported_values``); only excerpts that
+support a value are kept, each with the URL and provider that served it, and each page's
+kind and publication time. A page gives one candidate per value it supports (ruling B-02):
+the first supporting sentence in page order. A research claim counts only when its own
+excerpt supports the claimed value (ruling A-04).
 """
 from __future__ import annotations
 
@@ -10,30 +12,31 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from dossier.research import FIELD_NAMES, Citation, FieldValue, Finding
+from dossier.research import FIELD_NAMES, Candidate, Candidates, FieldValue
 from dossier.research.pages import MAX_EXCERPT, looks_like_header
 from dossier.research.support import (HEADCOUNT_RANGES, Company, amounts, collapse,
                                       headcount_range, numbers, supported_value,
                                       supported_values)
 
-MAX_CITATIONS = 1
 _RANGE_LABELS = {label for _, _, label in HEADCOUNT_RANGES} | {"10001+"}
 
 
 class Evidence:
-    def __init__(self, company: Company, max_citations: int = MAX_CITATIONS) -> None:
+    def __init__(self, company: Company) -> None:
         self.company = company
-        self.max_citations = max(1, max_citations)
+        self._meta: dict[str, tuple[str | None, str | None]] = {}  # url -> (kind, published)
         # field -> value -> {(url, excerpt): provider}
         self._support: dict[str, dict[FieldValue, dict[tuple[str, str], str]]] = {
             name: {} for name in FIELD_NAMES}
         self._from_snippet: set[tuple[str, str]] = set()
-        self._page_urls: set[str] = set()  # URLs with page text (not only research claims)
         self._judged: set[tuple[str, str, str]] = set()  # (url, sentence, provider) seen
 
-    def replace_page(self, url: str, provider: str, sentences: list[str]) -> None:
+    def replace_page(self, url: str, provider: str, sentences: list[str],
+                     meta: tuple[str | None, str | None] = (None, None)) -> None:
         """The page's full text is held: excerpts of this URL from a snippet that its
-        sentences do not confirm are dropped, and its sentences are added."""
+        sentences do not confirm are dropped, its sentences are added, and its header's
+        kind and publication time are kept."""
+        self._meta[url] = meta
         whole = set(sentences)
         for values in self._support.values():
             for value in list(values):
@@ -58,7 +61,6 @@ class Evidence:
         self.add_sentences(url, provider, sentences)
 
     def add_sentences(self, url: str, provider: str, sentences: list[str]) -> None:
-        self._page_urls.add(url)
         for sentence in sentences:
             if (url, sentence, provider) in self._judged:
                 continue  # the same snippet comes back from several searches
@@ -83,46 +85,36 @@ class Evidence:
     def missing(self) -> list[str]:
         return [name for name in FIELD_NAMES if not self._support[name]]
 
-    def findings(self) -> dict[str, Finding]:
-        """One value per supported field, chosen deterministically (ruling A-26): the value
-        supported by the most distinct pages, then one the company's own site supports,
-        then the lexically first. Each is cited by up to ``max_citations`` of its excerpts,
-        preferring pages that also support other fields' values (so that a refresh has
-        fewer pages to re-read, ruling R-02b), then pages a search returned over pages only
-        research cited."""
-        chosen = {}
+    def candidates(self) -> Candidates:
+        """Every field's candidates: one per page and value, with the first supporting
+        sentence in page order and the provider that served it."""
+        result: Candidates = {}
         for name, values in self._support.items():
-            if values:
-                chosen[name] = min(values, key=lambda v, vs=values: (
-                    -len({u for u, _ in vs[v]}), not any(self._own(u) for u, _ in vs[v]),
-                    str(v)))
-        shared: dict[str, int] = {}
-        for name, value in chosen.items():
-            for url in {u for u, _ in self._support[name][value]}:
-                shared[url] = shared.get(url, 0) + 1
-        result = {}
-        for name, value in chosen.items():
-            excerpts = sorted(self._support[name][value].items(),
-                              key=lambda item: (-shared[item[0][0]],
-                                                item[0][0] not in self._page_urls,
-                                                not self._own(item[0][0]), item[0]))
-            citations, seen_urls = [], set()
-            for (url, text), provider in excerpts:
-                if url in seen_urls:
-                    continue
-                seen_urls.add(url)
-                citations.append(Citation(url=url, excerpt=text, provider=provider))
-                if len(citations) == self.max_citations:
-                    break
-            result[name] = Finding(value=value, citations=tuple(citations))
+            found = []
+            for value, excerpts in values.items():
+                seen: set[str] = set()
+                for (url, text), provider in excerpts.items():
+                    if url in seen:
+                        continue
+                    seen.add(url)
+                    kind, published = self._meta.get(url, (None, None))
+                    found.append(Candidate(value=value, url=url, excerpt=text, provider=provider,
+                                           kind=kind or self.default_kind(url),
+                                           published_at=published))
+            if found:
+                result[name] = tuple(found)
         return result
 
-    def _own(self, url: str) -> bool:
+    def default_kind(self, url: str) -> str:
+        """Ruling B-12: ``own`` when the URL's host, normalised as a domain, is the
+        company's domain; ``aggregator`` otherwise."""
         try:
             host = (urlsplit(url).hostname or "").lower()
-        except ValueError:  # a malformed URL is not the company's own page
-            return False
-        return host == self.company.domain or host.endswith("." + self.company.domain)
+        except ValueError:
+            return "aggregator"
+        host = host[:-1] if host.endswith(".") else host
+        host = host[4:] if host.startswith("www.") else host
+        return "own" if host == self.company.domain else "aggregator"
 
 
 def normalise_claim(name: str, claimed: Any) -> FieldValue | None:

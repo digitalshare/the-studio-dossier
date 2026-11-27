@@ -14,31 +14,35 @@ FIELD_NAMES: tuple[str, ...] = (
     "legal_name", "hq_city", "ceo", "founded_year", "headcount_range", "funding_total",
 )
 INTEGER_FIELDS = frozenset({"founded_year", "funding_total"})
-PROVIDERS = frozenset({"nimble", "tavily"})
+PROVIDERS = ("nimble", "tavily", "kernel", "browserbase")  # also the selection rule's order
+KINDS = ("own", "filing", "news", "aggregator")
 
 FieldValue = Union[str, int]
 
 
 @dataclass(frozen=True)
-class Citation:
+class Candidate:
+    """One value for one field, supported by one excerpt of one page (stage 2,
+    Candidates). ``kind`` is None only for a candidate imported from a stage-1 export;
+    ``published_at`` is the page's RFC 3339 publication time as served, or None. Its
+    retrieval time is the time of the build that gathered it (the dossier's)."""
+    value: FieldValue
     url: str
     excerpt: str
     provider: str
+    kind: str | None
+    published_at: str | None
 
 
-@dataclass(frozen=True)
-class Finding:
-    """A field's value and the excerpts that support it (at least one)."""
-    value: FieldValue
-    citations: tuple[Citation, ...]
+Candidates = dict[str, tuple[Candidate, ...]]  # field -> candidates (any order)
 
 
 @dataclass
 class ResearchResult:
     """What a build learned. ``succeeded`` is False when no provider call succeeded;
-    ``fields`` holds the known fields only."""
+    ``fields`` holds the candidates of the fields that have any."""
     succeeded: bool
-    fields: dict[str, Finding] = field(default_factory=dict)
+    fields: Candidates = field(default_factory=dict)
 
 
 @dataclass
@@ -48,10 +52,10 @@ class BuildJob:
     once it is known (never a refund) and keeps ``succeeded`` and ``fields`` current, so a
     build cut off by its deadline still ends with what it gathered."""
     domain: str
-    previous: dict[str, Finding]  # the last ready build's fields (refresh), else empty
+    previous: Candidates  # the last ready build's candidates (refresh), else empty
     record_spend: Callable[[int], None]
     succeeded: bool = False
-    fields: dict[str, Finding] = field(default_factory=dict)
+    fields: Candidates = field(default_factory=dict)
 
     def result(self) -> ResearchResult:
         return ResearchResult(succeeded=self.succeeded, fields=dict(self.fields))

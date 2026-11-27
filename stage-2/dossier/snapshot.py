@@ -4,6 +4,11 @@ The exported ``state`` is plain JSON. A dossier is exported as of its last compl
 a build still running is left out (its spend, outcome and fields are not yet the
 dossier's), so after import the dossier is in the state of its last completed build, or
 ``failed`` with every field unknown when none had completed.
+
+A field is exported as its candidates. Import also takes the stage-1 shape, where a field
+is a value with citations: each citation becomes one candidate (one per URL), of unknown
+kind and without a publication time (stage 2, upgrade; ruling B-01). That export holds no
+other served text, so values the stage-1 build saw but did not cite are not recovered.
 """
 from __future__ import annotations
 
@@ -12,7 +17,8 @@ from typing import Any
 from dossier.clock import format_rfc3339, parse_rfc3339
 from dossier.domains import is_valid_host
 from dossier.errors import invalid
-from dossier.research import FIELD_NAMES, INTEGER_FIELDS, PROVIDERS, Citation, Finding
+from dossier.research import FIELD_NAMES, INTEGER_FIELDS, KINDS, PROVIDERS, Candidate
+from dossier.research.selection import rank
 from dossier.store import Dossier, State, StoredResponse, User
 
 TRACK = "dossier"
@@ -21,15 +27,16 @@ FORMAT_VERSION = 1
 
 # Export
 
-def _finding_json(finding: Finding) -> dict[str, Any]:
-    return {"value": finding.value,
-            "citations": [{"url": c.url, "excerpt": c.excerpt, "provider": c.provider}
-                          for c in finding.citations]}
+def _candidate_json(candidate: Candidate) -> dict[str, Any]:
+    return {"value": candidate.value, "url": candidate.url, "excerpt": candidate.excerpt,
+            "provider": candidate.provider, "kind": candidate.kind,
+            "published_at": candidate.published_at}
 
 
 def _dossier_json(dossier: Dossier) -> dict[str, Any]:
     return {"id": dossier.id, "domain": dossier.domain, "outcome": dossier.outcome,
-            "fields": {name: _finding_json(f) for name, f in dossier.fields.items()},
+            "fields": {name: {"candidates": [_candidate_json(c) for c in rank(found)]}
+                       for name, found in dossier.fields.items()},
             "researched_at": format_rfc3339(dossier.researched_at),
             "spent_units": dossier.spent_completed}
 
@@ -73,22 +80,52 @@ def _list_of_objects(state: dict[str, Any], name: str) -> list[dict[str, Any]]:
     return items
 
 
-def _finding(name: str, raw: Any) -> Finding:
-    _check(name in FIELD_NAMES, f"unknown field {name!r}")
-    _check(isinstance(raw, dict), "a field must be an object")
-    value = raw.get("value")
+def _value(name: str, value: Any) -> Any:
     if name in INTEGER_FIELDS:
         _check(_is_int(value), f"`{name}` must be an integer")
     else:
         _check(_is_str(value) and value != "", f"`{name}` must be a non-empty string")
+    return value
+
+
+def _source(raw: Any) -> tuple[str, str, str]:
+    _check(isinstance(raw, dict) and _is_str(raw.get("url")) and _is_str(raw.get("excerpt"))
+           and _is_str(raw.get("provider")) and raw["provider"] in PROVIDERS,
+           "malformed citation or candidate")
+    return raw["url"], raw["excerpt"], raw["provider"]
+
+
+def _candidates(name: str, raw: Any) -> tuple[Candidate, ...]:
+    """A field's candidates from a stage-2 export, or from a stage-1 export's value and
+    citations (one candidate per cited URL, of unknown kind and time)."""
+    _check(name in FIELD_NAMES, f"unknown field {name!r}")
+    _check(isinstance(raw, dict), "a field must be an object")
+    if "candidates" in raw:
+        items = raw["candidates"]
+        _check(isinstance(items, list), "`candidates` must be a list")
+        found = []
+        for c in items:
+            url, excerpt, provider = _source(c)
+            kind, published = c.get("kind"), c.get("published_at")
+            _check(kind is None or (_is_str(kind) and kind in KINDS), "candidate kind")
+            _check(published is None or (_is_str(published)
+                                         and parse_rfc3339(published) is not None),
+                   "candidate published_at")
+            found.append(Candidate(value=_value(name, c.get("value")), url=url,
+                                   excerpt=excerpt, provider=provider, kind=kind,
+                                   published_at=published))
+        return tuple(found)
+    value = _value(name, raw.get("value"))
     citations = raw.get("citations")
     _check(isinstance(citations, list) and len(citations) > 0, "a known field needs citations")
-    parsed = []
+    found, urls = [], set()
     for c in citations:
-        _check(isinstance(c, dict) and _is_str(c.get("url")) and _is_str(c.get("excerpt"))
-               and _is_str(c.get("provider")) and c["provider"] in PROVIDERS, "malformed citation")
-        parsed.append(Citation(url=c["url"], excerpt=c["excerpt"], provider=c["provider"]))
-    return Finding(value=value, citations=tuple(parsed))
+        url, excerpt, provider = _source(c)
+        if url not in urls:
+            urls.add(url)
+            found.append(Candidate(value=value, url=url, excerpt=excerpt, provider=provider,
+                                   kind=None, published_at=None))
+    return tuple(found)
 
 
 def _dossier(raw: dict[str, Any]) -> Dossier:
@@ -107,7 +144,8 @@ def _dossier(raw: dict[str, Any]) -> Dossier:
     spent = raw.get("spent_units")
     _check(_is_int(spent) and spent >= 0, "spent_units")
     return Dossier(id=raw["id"], domain=domain, outcome=outcome,
-                   fields={name: _finding(name, f) for name, f in fields.items()},
+                   fields={name: found for name, f in fields.items()
+                           if (found := _candidates(name, f))},
                    researched_at=when, spent_completed=spent)
 
 
