@@ -1,0 +1,145 @@
+// One dossier (/dossiers/{domain}): state, the six fields with their citations, refresh
+// and reload. While the dossier is building, it is read again every 1.5 s until it is
+// ready or failed. Latest read wins, for polls and reloads alike.
+
+import { Reads, Write } from "../api.js";
+import { h, loading, notice, replace, safeLink } from "../dom.js";
+import {
+  FIELDS, dataValue, kindLabel, providerLabel, statusLabel, units, value, when,
+} from "../format.js";
+
+const POLL_MS = 1500;
+
+export function renderDossier(app, domain) {
+  const reads = new Reads();
+  const path = `/dossiers/${encodeURIComponent(domain)}`;
+  let timer = null;
+  let pendingRefresh = null;
+  let last = null;
+  const actionSlot = h("div", { "aria-live": "polite" });
+  const body = h("div", {}, loading("Loading the dossier…"));
+  replace(app, body);
+
+  function schedule() {
+    clearTimeout(timer);
+    if (last && last.state === "building") timer = setTimeout(read, POLL_MS);
+  }
+
+  async function read() {
+    const outcome = await reads.run(path);
+    if (outcome === null) return; // a later read has started: it decides
+    if (outcome.kind === "ok") {
+      last = outcome.data;
+      draw(last);
+    } else if (outcome.kind === "refused" && (outcome.status === 404 || outcome.status === 422)) {
+      last = null;
+      replace(body, h("div", { class: "empty", testid: "dossier-not-found" },
+        h("h1", {}, "No dossier for this domain"),
+        h("p", { class: "break" }, outcome.status === 422
+          ? `“${domain}” is not a valid company domain.`
+          : `Nobody has researched ${domain} yet.`),
+        h("p", {}, h("a", { href: "/" }, "Research it from the dossier list"))));
+    } else if (outcome.kind === "refused" && outcome.status === 401) {
+      location.assign(`/login?next=${encodeURIComponent(location.pathname)}`);
+      return;
+    } else if (!last) {
+      replace(body, notice("error", null, "The dossier could not be loaded.", outcome.message,
+        h("button", { class: "button", type: "button", onclick: read }, "Try again")));
+    }
+    schedule(); // a failed poll does not stop polling while the dossier was building
+  }
+
+  async function refresh() {
+    if (!last) return;
+    const refreshPath = `/dossiers/${encodeURIComponent(last.domain)}/refresh`;
+    if (!pendingRefresh || !pendingRefresh.same("POST", refreshPath, undefined)) {
+      pendingRefresh = new Write("POST", refreshPath, undefined);
+    }
+    setBusy(true);
+    replace(actionSlot, loading("Starting a refresh…"));
+    const outcome = await pendingRefresh.send();
+    setBusy(false);
+    if (outcome.kind === "ok") {
+      pendingRefresh = null;
+      replace(actionSlot, notice("success", null, "Refresh started.", "The dossier updates when it finishes."));
+      await read();
+    } else if (outcome.kind === "refused") {
+      pendingRefresh = null;
+      replace(actionSlot, notice("error", "refresh-error", "The refresh was refused.", outcome.message));
+    } else {
+      replace(actionSlot, notice("uncertain", "refresh-uncertain", "We could not confirm the refresh.",
+        "It may have started. Retrying sends the same request, so it never starts a second build.",
+        h("button", { class: "button", type: "button", onclick: refresh }, "Retry")));
+    }
+  }
+
+  function setBusy(busy) {
+    for (const button of app.querySelectorAll("[data-busy-on-write]")) button.disabled = busy;
+  }
+
+  function draw(d) {
+    const building = d.state === "building";
+    const focused = document.activeElement && document.activeElement.dataset
+      ? document.activeElement.dataset.testid : null;
+    replace(body,
+      h("section", { class: "card dossier-head" },
+        h("div", { class: "section-head" },
+          h("h1", { class: "break", testid: "dossier-domain" }, d.domain),
+          h("span", { class: `chip ${d.state}`, testid: "dossier-state" }, d.state)),
+        h("p", { class: "muted" }, building ? "Research is running; this page updates by itself."
+          : d.state === "failed" ? "The latest research could not reach any source; the fields below are from the last complete research."
+            : "Research complete."),
+        h("div", { class: "facts" },
+          h("span", {}, "Spent ", h("strong", { testid: "dossier-spent", dataset: { units: String(d.spent_units) } },
+            units(d.spent_units))),
+          d.researched_at ? h("span", {}, "Researched ",
+            h("strong", { testid: "dossier-researched-at" }, when(d.researched_at))) : null),
+        h("div", { class: "actions" },
+          h("button", {
+            class: "button primary", type: "button", testid: "dossier-refresh", onclick: refresh,
+            "data-busy-on-write": true,
+          }, "Refresh research"),
+          h("button", { class: "button", type: "button", testid: "dossier-reload", onclick: read }, "Reload"),
+          h("a", { class: "button", href: `/dossiers/${encodeURIComponent(d.domain)}/evidence`, testid: "dossier-evidence-link" },
+            "All evidence")),
+        actionSlot),
+      h("section", { class: "fields" }, FIELDS.map(([name, label]) => fieldCard(name, label, d.fields[name]))));
+    // Redrawing while building must not take keyboard focus away from the user's control.
+    if (focused) body.querySelector(`[data-testid="${focused}"]`)?.focus();
+  }
+
+  read();
+}
+
+function fieldCard(name, label, field) {
+  const hasValue = field.value !== null && field.value !== undefined;
+  return h("article", { class: "field", testid: `field-${name}`, dataset: { status: field.status } },
+    h("div", { class: "field-top" },
+      h("span", { class: "field-label" }, label),
+      h("span", { class: `chip ${field.status}` }, statusLabel(field.status))),
+    hasValue
+      ? h("p", { class: "field-value break", testid: `field-value-${name}`, dataset: { value: dataValue(field.value) } },
+        value(name, field.value))
+      : h("p", { class: "field-none" }, "Not found in the sources read"),
+    field.status === "contested"
+      ? h("p", { class: "muted", testid: `field-contested-${name}` },
+        `Sources disagree: ${new Set(field.candidates.map((c) => dataValue(c.value).trim())).size} different values. `,
+        "The value shown is the most authoritative, most recent one.")
+      : null,
+    h("ol", { class: "citations", testid: `field-citations-${name}`, "aria-label": `${label} sources` },
+      field.citations.map((c, i) => h("li", {
+        class: "citation", testid: `citation-${name}-${i + 1}`, dataset: { provider: c.provider },
+      },
+      h("blockquote", { class: "break" }, `“${c.excerpt}”`),
+      h("div", { class: "meta" },
+        safeLink(c.url, c.url, { class: "break" }),
+        h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`),
+        sourceKind(field, c))))));
+}
+
+function sourceKind(field, citation) {
+  const match = field.candidates.find((c) => c.url === citation.url && c.excerpt === citation.excerpt);
+  if (!match) return null;
+  return [h("span", { class: "badge" }, kindLabel(match.kind)),
+    match.published_at ? h("span", {}, `published ${when(match.published_at)}`) : null];
+}

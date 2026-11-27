@@ -21,6 +21,7 @@ from dossier.errors import invalid, not_found
 from dossier.inputs import authenticate, check_types, idempotency_key, json_object, query_int
 from dossier.inputs import required_str
 from dossier.research import FIELD_NAMES, ResearchEngine
+from dossier.routes import screens
 from dossier.responses import JsonResponse
 from dossier.store import Dossier, State, Store
 
@@ -154,7 +155,9 @@ async def list_dossiers(request: Request) -> Response:
 
 
 async def dossier_path(request: Request) -> Response:
-    """``GET /dossiers/{domain}`` and ``POST /dossiers/{domain}/refresh``, routed on the raw
+    """``GET /dossiers/{domain}`` (the API, or the screen for a browser),
+    ``GET /dossiers/{domain}/evidence`` (a screen) and ``POST /dossiers/{domain}/refresh``,
+    routed on the raw
     path so that an encoded ``/`` stays inside the domain segment (and makes it invalid)
     instead of adding a path segment."""
     raw = request.scope.get("raw_path") or request.url.path.encode()
@@ -163,7 +166,11 @@ async def dossier_path(request: Request) -> Response:
         raise not_found("no such endpoint")
     domain = unquote(segments[2])
     if len(segments) == 3 and request.method == "GET":
+        if screens.wants_html(request):
+            return await screens.shell(request)
         return await get_dossier(request, domain)
+    if len(segments) == 4 and segments[3] == "evidence" and request.method == "GET":
+        return await screens.shell(request)
     if len(segments) == 4 and segments[3] == "refresh" and request.method == "POST":
         return await refresh_dossier(request, domain)
     raise not_found("no such endpoint")

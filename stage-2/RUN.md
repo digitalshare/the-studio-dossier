@@ -78,13 +78,16 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/app.py` | Route table, error handlers, and the guard that turns any unexpected error into an envelope (never a 5xx) |
 | `dossier/routes/control.py` | `/health`, `/_test/reset`, `/_test/clock`, `/_test/export`, `/_test/import` |
 | `dossier/routes/auth.py` | `/auth/signup`, `/auth/login` |
-| `dossier/routes/dossiers.py` | `/dossiers…` endpoints and their order of checks |
+| `dossier/routes/dossiers.py` | `/dossiers…` endpoints and their order of checks; hands browser requests for `/dossiers/{domain}` to the screens |
+| `dossier/routes/screens.py` | The browser routes: the HTML shell and `Accept` negotiation |
+| `dossier/web/shell.html` | The one HTML page every screen starts from |
+| `dossier/web/static/` | The browser client (below), served at `/static/` |
 | `dossier/idempotency.py` | Replay / key-reuse decisions for the two idempotent write paths |
 | `dossier/builds.py` | Background builds: one task per build, spend charged once known, 290 s backstop |
 | `dossier/research/__init__.py` | The engine interface (`ResearchEngine`, `BuildJob`) and result types |
 | `dossier/research/support.py` | Appendix A: sentences, formats, and when an excerpt supports a value |
 | `dossier/research/pages.py` | Page texts: header vs prose, which sentences of a cut snippet are whole |
-| `dossier/research/evidence.py` | Supported excerpts gathered by a build, as candidates (one per page and value); research-claim checks |
+| `dossier/research/evidence.py` | Supported excerpts gathered by a build, as candidates (one per page and value), and the default page kind |
 | `dossier/research/selection.py` | The selection rule (authority, recency, URL, provider, value) and known / contested / unknown |
 | `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries, timing rules |
 | `dossier/research/engine.py` | The research strategy: which call to make next, cheapest first |
@@ -95,7 +98,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/inputs.py` | JSON body, typed fields, query integers, bearer token, `Idempotency-Key` |
 | `dossier/errors.py`, `dossier/responses.py` | Error envelope and JSON responses |
 | `dossier/passwords.py` | scrypt hashing |
-| `tests/` | In-process tests: API with a fake engine, research with a fake WebRouter (not part of the image) |
+| `tests/` | In-process tests: API with a fake engine, research with a fake WebRouter, selection, screens (not part of the image) |
 
 Reset and import build a fresh `State`, swap it in and cancel the builds of the old one;
 work that started before keeps a reference to the old state, so nothing it writes
@@ -104,6 +107,32 @@ separately from the running build, which is what export snapshots.
 
 Tests: `pip install -r requirements.txt pytest httpx` then `python -m pytest -q tests`
 from this folder.
+
+## Screens
+
+The screens are rendered in the browser from the JSON API: plain ES modules, no build step,
+no framework, system fonts. The server sends one HTML shell for `/`, `/login`, `/signup`,
+`/contested` and `/dossiers/{domain}/evidence`, and for `/dossiers/{domain}` when `Accept`
+lists `text/html` with a q above 0; any other request to `/dossiers/{domain}` gets the JSON.
+The shell needs no sign-in; the client sends the bearer token, kept in `localStorage`, so
+a browser stays signed in across an export/import upgrade.
+
+| File in `dossier/web/static/` | What it holds |
+|---|---|
+| `app.js` | Router, top bar (`current-user`, `logout-button`), redirect to sign-in |
+| `api.js` | Requests and their outcome: ok, refused (an HTTP 4xx) or uncertain (no answer within 10 s, a 5xx or an unreadable body); `Write` keeps one key and body for retries; `Reads` makes the latest read win |
+| `format.js` | Field order and labels; people-first values, times (UTC), kinds, providers |
+| `dom.js` | Element builder (text only, never HTML; links only for http/https URLs), notices |
+| `views/*.js` | One module per screen: `list`, `dossier`, `evidence`, `contested`, `auth` |
+| `styles.css` | The visual system: tokens, status colours with symbols, one breakpoint at 480 px |
+
+Behaviour worth knowing:
+- An uncertain research or refresh shows `research-uncertain` / `refresh-uncertain` with a
+  Retry that resends the same key and body; only a 4xx shows the error element.
+- While a dossier is `building` it is read every 1.5 s until `ready` or `failed`; a failed
+  read does not stop that. Every read takes a ticket and only the newest ticket's answer
+  is drawn, so a delayed earlier answer never overwrites a later one.
+- `/contested` reads the whole list, then each dossier, six at a time.
 
 ## Research
 

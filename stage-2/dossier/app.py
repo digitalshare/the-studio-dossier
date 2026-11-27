@@ -12,12 +12,13 @@ from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import Response
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from dossier.errors import ApiError, error_response
 from dossier.research import ResearchEngine, default_engine
-from dossier.routes import auth, control, dossiers
+from dossier.routes import auth, control, dossiers, screens
 from dossier.store import Store
 
 log = logging.getLogger("dossier")
@@ -85,6 +86,11 @@ def create_app(engine: ResearchEngine | None = None) -> Starlette:
     """The application; ``engine`` replaces the provider-backed research engine (tests)."""
     routes = [
         Route("/health", control.health, methods=["GET"]),
+        Route("/", screens.shell, methods=["GET"]),
+        Route("/login", screens.shell, methods=["GET"]),
+        Route("/signup", screens.shell, methods=["GET"]),
+        Route("/contested", screens.shell, methods=["GET"]),
+        Mount("/static", StaticFiles(directory=screens.WEB / "static"), name="static"),
         Route("/_test/reset", control.reset, methods=["POST"]),
         Route("/_test/clock", control.set_clock, methods=["POST"]),
         Route("/_test/export", control.export, methods=["GET"]),
