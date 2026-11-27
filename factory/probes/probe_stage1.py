@@ -373,7 +373,9 @@ def refresh_while_building_one_build(x, ok):
     body = x.svc.dossier(t, D)
     ok(body["state"] == "building" and body["researched_at"] is None, f"first build view {body}")
     ok(set(body["fields"]) == set(FIELDS) and all(
-        f == {"value": None, "status": "unknown", "citations": []} for f in body["fields"].values()),
+        f in ({"value": None, "status": "unknown", "citations": []},
+              {"value": None, "status": "unknown", "citations": [], "candidates": []})  # stage 2
+        for f in body["fields"].values()),
        f"fields before first ready {body['fields']}")
     rs = parallel(10, lambda _: x.svc.refresh(t, D))
     ok(all(r.status_code == 202 and r.json()["state"] == "building" for r in rs),

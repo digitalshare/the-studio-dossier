@@ -106,6 +106,7 @@ def judge2(corpus, body, domain, calls, epoch):
                 bad.append(f"CITATION {c.get('url')} {str(c.get('excerpt'))[:100]!r}: {p}")
         rows[f] = {"value": value, "status": status, "cites": len(cites or []), "known": value is not None,
                    "correct": right, "candidates": len(cands), "expected_candidates": len(mine),
+                   "keys": sorted(f"{v}|{u}" for v, u in theirs),
                    "problems": bad}
         problems += [f"{f}: {b}" for b in bad]
     return rows, problems
