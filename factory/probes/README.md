@@ -67,3 +67,18 @@ the stub inside its container). The meter's refresh check follows ruling R-02b.
 
 Known probe fragility: the two `F4` corpus cases depend on the mock's corpus-wide ranking
 weights; adding cases can push their page out of reach of every sensible query.
+
+## Stage 2
+
+- `stage2.py`: the editor's candidate / selection-rule / status oracle (browser text; every
+  research-cited page). Matches key.json `expected["2"]` (only that key is read).
+- `meter.py --stage 2 [--epoch 1 | --epoch-switch]`: economy counts selected value AND status;
+  the strict column also needs every candidate, order, kind, time and citation right.
+  `--weather` / `--throttle` give the E1 comparison.
+- `screens_review.py NEW_DIR`: screenshots of every route and state at 375x812 and 1440x900
+  plus automated layout, naming, focus, contrast and other-origin checks. `--insecure-host`
+  serves the UI over a non-secure origin.
+- `probe_ui.py [--source STAGE1_URL]`: Accept negotiation, screen test ids, polling, latest
+  read wins, lost responses retried with the same key and body, insecure origin, and the
+  stage-1 export to stage-2 upgrade with a signed-in browser (API calls proxied to the stage-1
+  service until the import).
