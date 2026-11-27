@@ -34,6 +34,9 @@ export function replace(container, ...children) {
   container.replaceChildren(...children.flat().filter(Boolean));
 }
 
+// A state or status badge: the word is the text, CSS adds a symbol and colour per kind.
+export const chip = (kind, text, props = {}) => h("span", { ...props, class: `chip ${kind}` }, text);
+
 export const loading = (text = "Loading…") => h("p", { class: "loading", role: "status" }, text);
 
 export function notice(kind, testid, title, detail, ...extra) {

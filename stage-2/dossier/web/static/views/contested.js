@@ -48,7 +48,9 @@ export async function renderContested(app) {
       h("p", { class: "muted" }, "Fields whose sources support more than one value. Open one to see every candidate.")),
     items.length
       ? h("ul", { class: "list", testid: "contested-list" }, items)
-      : h("div", { class: "empty", testid: "empty-contested" }, "No field is contested: every source agrees."));
+      : h("div", { class: "empty", testid: "empty-contested" }, dossiers.some(Boolean)
+        ? "No field is contested: for every field, the sources agree."
+        : "No dossiers yet, so nothing is contested. Research a company to start one."));
 }
 
 // A candidate value, formatted, with the API text beside it when formatting changed it.

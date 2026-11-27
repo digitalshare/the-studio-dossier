@@ -6,12 +6,14 @@ import asyncio
 import json
 import pathlib
 import random
+import time
 
 import pytest
 
 from dossier.research import Candidate, ResearchResult
 from dossier.research.evidence import Evidence
-from dossier.research.pages import page_meta, visible_text
+from dossier.clock import parse_rfc3339
+from dossier.research.pages import page_meta, page_sentences, visible_text
 from dossier.research.selection import rank, view
 from dossier.research.support import Company
 
@@ -210,3 +212,33 @@ def test_import_refuses_values_the_api_could_not_show(change):
         r = await api.http.post("/_test/import", json=envelope)
         assert r.status_code == 422, r.text
     asyncio.run(body())
+
+
+def test_only_sentences_both_texts_share_make_candidates():
+    """Ruling R2-2: whole sentences of both the served and the shown text."""
+    served = ("Kind: news\nPublished: 2025-01-02T00:00:00Z\n\n"
+              "Acme Robotics was founded in 2014.\n"
+              "Acme Robotics ships the __init__ kit to 120 people.\n"
+              "Acme Robotics is led by [Dana Ruiz](https://x.test/d), its CEO.")
+    sentences, meta = page_sentences(served)
+    assert sentences == ["Acme Robotics was founded in 2014."]
+    assert meta == ("news", "2025-01-02T00:00:00Z")
+
+
+@pytest.mark.parametrize("text", [
+    "[note](" + "a" * 100_000,
+    "[1](https://example.test/a-fairly-ordinary-article-address and more text. " * 1300,
+    "![" * 50_000, "[" * 100_000, "*a " * 33_000, "**a" * 33_000, "_" * 100_000,
+    "#" * 100_000, "\\" * 100_000, '[a](b "' + "x" * 100_000, "." * 100_000,
+    "[**_*#\\(!" * 11_000,
+], ids=["link", "cut-links", "images", "brackets", "stars", "strong", "underscores",
+        "hashes", "backslashes", "title", "dots", "mixed"])
+def test_hostile_page_text_is_read_in_bounded_time(text):
+    started = time.perf_counter()
+    page_sentences(text)
+    assert time.perf_counter() - started < 2.0  # measured: 0.4 s at worst
+
+
+def test_publication_times_have_at_most_32_fractional_digits():
+    assert parse_rfc3339("2026-01-01T00:00:00." + "1" * 32 + "Z") is not None
+    assert parse_rfc3339("2026-01-01T00:00:00." + "1" * 33 + "Z") is None

@@ -31,8 +31,10 @@ class Clock:
         return True
 
 
+# At most 32 fractional digits: more is not a time anyone writes, and unbounded digits
+# would make every comparison of the instant arbitrarily slow.
 _RFC3339 = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?"
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,32})?"
     r"(?:[Zz]|[+-][0-9]{2}:[0-9]{2})")
 
 

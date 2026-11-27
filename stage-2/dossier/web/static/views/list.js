@@ -1,7 +1,7 @@
 // The dossier list (/): research a domain, and search the dossiers.
 
 import { Write, listAll } from "../api.js";
-import { h, loading, notice, replace } from "../dom.js";
+import { chip, h, loading, notice, replace } from "../dom.js";
 import { stateLabel, when } from "../format.js";
 
 export function renderList(app) {
@@ -68,7 +68,7 @@ export function renderList(app) {
       h("li", { class: "list-item", testid: `dossier-item-${d.domain}`, dataset: { state: d.state } },
         h("a", { href: `/dossiers/${encodeURIComponent(d.domain)}` },
           h("span", { class: "title break" }, d.domain),
-          h("span", { class: `chip ${d.state}` }, stateLabel(d.state)),
+          chip(d.state, stateLabel(d.state)),
           h("span", { class: "sub break" },
             d.legal_name ? d.legal_name : "Legal name not known",
             d.researched_at ? ` · researched ${when(d.researched_at)}` : ""))))));

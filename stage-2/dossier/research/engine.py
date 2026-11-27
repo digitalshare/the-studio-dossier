@@ -37,11 +37,10 @@ from typing import Any, Awaitable
 from urllib.parse import urlsplit
 
 from dossier.research import FIELD_NAMES, BuildJob, ResearchResult
-from dossier.research.evidence import Evidence
+from dossier.research.evidence import Evidence, supported_sentences
 from dossier.research.gateway import (BUDGET_UNITS, PROVIDER_SLOTS, RENDER_COST, RESEARCH_COST,
                                       SEARCH_COST, CallFailed, Gateway, Hit)
-from dossier.research.pages import (full_text_sentences, page_meta, snippet_sentences,
-                                    visible_text)
+from dossier.research.pages import page_sentences, snippet_sentences
 from dossier.research.support import STATEMENT_PHRASES, Company, supported_values
 
 log = logging.getLogger("dossier.research")
@@ -236,7 +235,7 @@ class _Build:
         if not self.settings.read_unpromising:  # ruling R2-1; own-host pages stay
             signalled = [u for u in signalled if due(u) or self._own_host(u)]
         others = [u for u in candidates if u not in self.cited and not self._signalled(u)]
-        others.sort(key=lambda u: rank.get(u, (0, 0)))
+        others.sort(key=lambda u: (u not in self.previous, rank.get(u, (0, 0))))  # B-06
         if self.settings.max_blind_reads >= 0:
             others = others[:max(0, self.settings.max_blind_reads - self.blind_reads)]
         return signalled + others
@@ -257,9 +256,11 @@ class _Build:
             log.info("%s: %s", self.company.domain, exc)
             self.read.discard(url)  # not read: a later step may try again
             return
-        text = visible_text(text or "")
-        if text.strip():
-            self.evidence.add_page(url, "nimble", full_text_sentences(text), page_meta(text))
+        if text and text.strip():
+            # Reading a page is CPU work on untrusted text: off the event loop, so /health,
+            # other builds and their deadlines never wait on it.
+            supported, meta = await asyncio.to_thread(_read_page, text, self.company)
+            self.evidence.add_supported(url, "nimble", supported, meta)
             self._publish()
 
     def _promise(self, url: str) -> int:
@@ -294,6 +295,11 @@ class _Build:
         hit = self.hits.get(url)
         return hit is not None and bool(self.company.name_or_domain.search(hit.title)
                                         or self.company.name_or_domain.search(hit.snippet))
+
+
+def _read_page(text: str, company: Company) -> tuple[list, tuple[str | None, str | None]]:
+    sentences, meta = page_sentences(text)
+    return supported_sentences(sentences, company), meta
 
 
 def _live_endpoint() -> bool:

@@ -1,8 +1,9 @@
 // Every candidate of every field of one dossier (/dossiers/{domain}/evidence).
 
 import { request } from "../api.js";
-import { h, loading, notice, replace, safeLink } from "../dom.js";
+import { chip, h, loading, notice, replace, safeLink } from "../dom.js";
 import { FIELDS, dataValue, kindLabel, providerLabel, statusLabel, value, when } from "../format.js";
+import { notFound } from "./common.js";
 import { showNormalisedUrl } from "./dossier.js";
 
 export async function renderEvidence(app, domain) {
@@ -10,11 +11,7 @@ export async function renderEvidence(app, domain) {
   const outcome = await request("GET", `/dossiers/${encodeURIComponent(domain)}`);
   if (outcome.kind === "refused" && outcome.status === 401) return; // api.js: sign in again
   if (outcome.kind === "refused") {
-    replace(app, h("div", { class: "empty", testid: "dossier-not-found" },
-      h("h1", {}, "No dossier for this domain"),
-      h("p", { class: "break" }, outcome.status === 422 ? `“${domain}” is not a valid company domain.`
-        : `Nobody has researched ${domain} yet.`),
-      h("p", {}, h("a", { href: "/" }, "Go to the dossiers"))));
+    replace(app, notFound(domain, outcome.status));
     return;
   }
   if (outcome.kind !== "ok") {
@@ -39,12 +36,13 @@ export async function renderEvidence(app, domain) {
       return h("section", { class: "card", "aria-labelledby": `evidence-head-${name}` },
         h("div", { class: "section-head" },
           h("h2", { id: `evidence-head-${name}` }, label),
-          h("span", { class: `chip ${field.status}` }, statusLabel(field.status))),
-        field.candidates === undefined ? citedOnly(name, field)
-        : field.candidates.length === 0
-          ? h("p", { class: "empty", testid: `evidence-empty-${name}` }, "No source supports a value for this field.")
-          : h("ol", { class: "candidates", testid: `evidence-${name}` }, field.candidates.map((c, i) =>
-            h("li", {
+          chip(field.status, statusLabel(field.status))),
+        // The container is always there; its children are the candidates, or the empty marker.
+        h("div", { class: "candidates", testid: `evidence-${name}` },
+          field.candidates === undefined ? citedOnly(name, field)
+          : field.candidates.length === 0 ? empty(name)
+          : field.candidates.map((c, i) =>
+            h("article", {
               class: "candidate", testid: `candidate-${name}-${i + 1}`,
               dataset: {
                 value: dataValue(c.value), provider: c.provider, kind: c.kind || "", url: c.url,
@@ -64,18 +62,20 @@ export async function renderEvidence(app, domain) {
     }));
 }
 
+function empty(name) {
+  return h("p", { class: "empty", testid: `evidence-empty-${name}` }, "No source supports a value for this field.");
+}
+
 // A service from before candidates were recorded (stage 1, ruling B-21) sends only the
 // selected value and its citations: show those, and say what is not known, instead of
 // candidates claiming a kind, date or selection the data does not have.
 function citedOnly(name, field) {
-  if (field.citations.length === 0) {
-    return h("p", { class: "empty", testid: `evidence-empty-${name}` }, "No source supports a value for this field.");
-  }
-  return h("ol", { class: "candidates", testid: `evidence-${name}` }, field.citations.map((c) =>
-      h("li", { class: "candidate" },
-        h("div", { class: "section-head" }, h("span", { class: "value break" }, value(name, field.value))),
-        h("blockquote", { class: "break" }, `“${c.excerpt}”`),
-        h("div", { class: "meta" },
-          safeLink(c.url, c.url, { class: "break" }),
-          h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`)))));
+  if (field.citations.length === 0) return empty(name);
+  return field.citations.map((c) =>
+    h("article", { class: "candidate" },
+      h("div", { class: "section-head" }, h("span", { class: "value break" }, value(name, field.value))),
+      h("blockquote", { class: "break" }, `“${c.excerpt}”`),
+      h("div", { class: "meta" },
+        safeLink(c.url, c.url, { class: "break" }),
+        h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`))));
 }

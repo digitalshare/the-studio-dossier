@@ -100,22 +100,38 @@ def all_sentences(text: str) -> list[str]:
 # Markdown syntax a browser does not show. Nimble serves a rendered page as markdown (or
 # HTML; it has no plain-text format), so the page's text as the browser shows it is the
 # markdown without its link targets, images, emphasis marks, heading marks and escapes.
-_MD_IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)")
-_MD_LINK = re.compile(r"\[([^\]\n]+)\]\((?:[^()\s]+|\([^()\s]*\))*(?:\s+\"[^\"\n]*\")?\)")
-_MD_STRONG = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")
-_MD_EMPHASIS = re.compile(r"(?<![\w*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![\w*])")
+# Web text is untrusted: every repeat is bounded and none is nested, so each pattern is
+# linear in the text's length whatever the input (no catastrophic backtracking).
+_MD_IMAGE = re.compile(r"!\[[^\]\n]{0,300}\]\([^()\s]{0,500}\)")
+_MD_LINK = re.compile(r"\[([^\]\n]{1,300})\]\([^()\s]{0,500}(?:\([^()\s]{0,100}\)[^()\s]{0,500})?"
+                      r"(?:[ \t]{1,10}\"[^\"\n]{0,200}\")?\)")
+_MD_STRONG = re.compile(r"(\*\*|__)(?=\S)([^\n]{1,300}?)(?<=\S)\1")
+_MD_EMPHASIS = re.compile(r"(?<![\w*])\*(?=[^\s*])([^*\n]{1,300}?)(?<=[^\s*])\*(?![\w*])")
 _MD_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+", re.MULTILINE)
 _MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|>])")
 
 
 def visible_text(markdown: str) -> str:
-    """The text a browser shows for a page served as markdown. Plain text passes unchanged."""
+    """The text a browser shows for a page served as markdown (it may also alter plain text
+    that looks like markdown, which is why page_sentences keeps only sentences both texts
+    share)."""
     text = _MD_IMAGE.sub("", markdown)
     text = _MD_LINK.sub(r"\1", text)
     text = _MD_STRONG.sub(r"\2", text)
     text = _MD_EMPHASIS.sub(r"\1", text)
     text = _MD_HEADING.sub("", text)
     return _MD_ESCAPE.sub(r"\1", text)
+
+
+def page_sentences(served: str) -> tuple[list[str], tuple[str | None, str | None]]:
+    """A served page's citable sentences and its header's kind and publication time
+    (ruling R2-2): a sentence counts only when it is a whole sentence (Appendix A.1,
+    whitespace collapsed) of both the served text and the text a browser shows, so every
+    excerpt is copied from the served text and appears in the page's text. The header is
+    read from the shown text."""
+    shown = visible_text(served)
+    in_shown = set(full_text_sentences(shown))
+    return [s for s in full_text_sentences(served) if s in in_shown], page_meta(shown)
 
 
 def full_text_sentences(text: str) -> list[str]:

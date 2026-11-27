@@ -14,6 +14,16 @@ from dossier.research import FIELD_NAMES, Candidate, Candidates, FieldValue
 from dossier.research.support import Company, supported_values
 
 
+Supported = list[tuple[str, dict[str, FieldValue]]]  # sentence -> the values it supports
+
+
+def supported_sentences(sentences: list[str], company: Company) -> Supported:
+    """Each sentence with the values it supports (Appendix A); pure, so it can run off the
+    event loop."""
+    return [(s, values) for s in sentences
+            if (values := supported_values(s, company, FIELD_NAMES))]
+
+
 class Evidence:
     def __init__(self, company: Company) -> None:
         self.company = company
@@ -26,9 +36,14 @@ class Evidence:
                  meta: tuple[str | None, str | None] = (None, None)) -> None:
         """A page's browser text, as citable sentences, and its header's kind and
         publication time."""
+        self.add_supported(url, provider, supported_sentences(sentences, self.company), meta)
+
+    def add_supported(self, url: str, provider: str, supported: Supported,
+                      meta: tuple[str | None, str | None]) -> None:
+        """A page whose sentences have been checked already (see supported_sentences)."""
         self._meta[url] = meta
-        for sentence in sentences:
-            for name, value in supported_values(sentence, self.company, FIELD_NAMES).items():
+        for sentence, values in supported:
+            for name, value in values.items():
                 self._support[name].setdefault(value, {}).setdefault((url, sentence), provider)
 
     def candidates(self) -> Candidates:

@@ -3,9 +3,14 @@
 import { request, signIn } from "../api.js";
 import { h, replace } from "../dom.js";
 
+// Where to go after signing in: only a page of this site (no open redirect).
 function nextPath() {
-  const next = new URLSearchParams(location.search).get("next") || "/";
-  return next.startsWith("/") && !next.startsWith("//") ? next : "/";
+  try {
+    const next = new URL(new URLSearchParams(location.search).get("next") || "/", location.origin);
+    return next.origin === location.origin ? next.pathname + next.search : "/";
+  } catch {
+    return "/";
+  }
 }
 
 export function renderAuth(app, mode) {

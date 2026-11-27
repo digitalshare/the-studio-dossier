@@ -381,3 +381,14 @@ def test_unpromising_pages_are_skipped_except_on_the_companys_own_host():
     router = FakeRouter([own, foreign])
     run_engine(router, settings=Settings(read_unpromising=True))
     assert foreign["url"] in {u for _, u in calls(router, "render")}
+
+
+def test_a_previous_page_that_no_longer_names_the_company_is_read_first_of_the_blind():
+    strangers = [_page(f"https://other{i}.test/page", "A page about something else.",
+                       kind="news") for i in range(6)]
+    previous = {"ceo": (Candidate("Dana Ruiz", strangers[-1]["url"], "x", "nimble", "news",
+                                  None),)}
+    router = FakeRouter(strangers)
+    run_engine(router, previous)
+    rendered = [u for _, u in calls(router, "render")]
+    assert len(rendered) == 3 and strangers[-1]["url"] in rendered  # ruling B-06

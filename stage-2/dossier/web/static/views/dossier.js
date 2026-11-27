@@ -1,52 +1,54 @@
 // One dossier (/dossiers/{domain}): state, the six fields with their citations, refresh
-// and reload. While the dossier is building, it is read again every 1.5 s until it is
-// ready or failed. Latest read wins, for polls and reloads alike.
+// and reload. While the dossier is building it is read every 1.5 s, timed from the start
+// of each read (so a slow or hung read never stretches the gap), until a read shows it
+// ready or failed. Latest read wins, for polls and reloads alike (api.js Reads).
 
 import { Reads, Write } from "../api.js";
-import { h, loading, notice, replace, safeLink } from "../dom.js";
+import { chip, h, loading, notice, replace, safeLink } from "../dom.js";
 import {
   FIELDS, dataValue, kindLabel, providerLabel, statusLabel, units, value, when,
 } from "../format.js";
+import { notFound } from "./common.js";
 
 const POLL_MS = 1500;
 
 export function renderDossier(app, domain) {
   const reads = new Reads();
   const path = `/dossiers/${encodeURIComponent(domain)}`;
-  let timer = null;
+  let poller = null;      // the polling interval while the dossier is building
   let pendingRefresh = null;
   let last = null;
   const actionSlot = h("div", { "aria-live": "polite" });
   const body = h("div", {}, loading("Loading the dossier…"));
   replace(app, body);
 
-  function schedule() {
-    clearTimeout(timer);
-    if (last && last.state === "building") timer = setTimeout(read, POLL_MS);
+  function follow(building) {
+    if (building && !poller) poller = setInterval(read, POLL_MS);
+    if (!building && poller) {
+      clearInterval(poller);
+      poller = null;
+    }
   }
 
   async function read() {
     const outcome = await reads.run(path);
-    if (outcome === null) return; // a later read has started: it decides
+    if (outcome === null) return; // a later read's answer is already shown
     if (outcome.kind === "ok") {
       last = outcome.data;
       showNormalisedUrl(last.domain, "");
       draw(last);
+      follow(last.state === "building");
     } else if (outcome.kind === "refused" && (outcome.status === 404 || outcome.status === 422)) {
       last = null;
-      replace(body, h("div", { class: "empty", testid: "dossier-not-found" },
-        h("h1", {}, "No dossier for this domain"),
-        h("p", { class: "break" }, outcome.status === 422
-          ? `“${domain}” is not a valid company domain.`
-          : `Nobody has researched ${domain} yet.`),
-        h("p", {}, h("a", { href: "/" }, "Research it from the dossier list"))));
+      follow(false);
+      replace(body, notFound(domain, outcome.status));
     } else if (outcome.kind === "refused" && outcome.status === 401) {
-      return; // api.js has sent the browser to sign in
+      follow(false); // api.js has sent the browser to sign in
     } else if (!last) {
       replace(body, notice("error", null, "The dossier could not be loaded.", outcome.message,
         h("button", { class: "button", type: "button", onclick: read }, "Try again")));
     }
-    schedule(); // a failed poll does not stop polling while the dossier was building
+    // any other failed read leaves polling as it was: one failed poll does not stop it
   }
 
   async function refresh() {
@@ -62,10 +64,17 @@ export function renderDossier(app, domain) {
     if (outcome.kind === "ok") {
       pendingRefresh = null;
       replace(actionSlot, notice("success", null, "Refresh started.", "The dossier updates when it finishes."));
-      await read();
+      // The answer says the dossier is building: show that now and follow the build, even
+      // if the next read fails.
+      last = { ...last, state: outcome.data.state };
+      draw(last);
+      follow(last.state === "building");
+      read();
     } else if (outcome.kind === "refused") {
       pendingRefresh = null;
-      replace(actionSlot, notice("error", "refresh-error", "The refresh was refused.", outcome.message));
+      if (outcome.status !== 401) {
+        replace(actionSlot, notice("error", "refresh-error", "The refresh was refused.", outcome.message));
+      }
     } else {
       replace(actionSlot, notice("uncertain", "refresh-uncertain", "We could not confirm the refresh.",
         "It may have started. Retrying sends the same request, so it never starts a second build.",
@@ -83,7 +92,7 @@ export function renderDossier(app, domain) {
       h("section", { class: "card dossier-head" },
         h("div", { class: "section-head" },
           h("h1", { class: "break", testid: "dossier-domain" }, d.domain),
-          h("span", { class: `chip ${d.state}`, testid: "dossier-state" }, d.state)),
+          chip(d.state, d.state, { testid: "dossier-state" })),
         h("p", { class: "muted" }, stateNote(d)),
         h("div", { class: "facts" },
           h("span", {}, "Spent ", h("strong", { testid: "dossier-spent", dataset: { units: String(d.spent_units) } },
@@ -135,7 +144,7 @@ function fieldCard(name, label, field) {
   return h("article", { class: "field", testid: `field-${name}`, dataset: { status: field.status } },
     h("div", { class: "field-top" },
       h("span", { class: "field-label" }, label),
-      h("span", { class: `chip ${field.status}` }, statusLabel(field.status))),
+      chip(field.status, statusLabel(field.status))),
     hasValue
       ? h("p", { class: "field-value break", testid: `field-value-${name}`, dataset: { value: dataValue(field.value) } },
         value(name, field.value))

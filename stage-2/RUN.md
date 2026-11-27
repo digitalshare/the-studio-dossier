@@ -129,9 +129,12 @@ a browser stays signed in across an export/import upgrade.
 Behaviour worth knowing:
 - An uncertain research or refresh shows `research-uncertain` / `refresh-uncertain` with a
   Retry that resends the same key and body; only a 4xx shows the error element.
-- While a dossier is `building` it is read every 1.5 s until `ready` or `failed`; a failed
-  read does not stop that. Every read takes a ticket and only the newest ticket's answer
-  is drawn, so a delayed earlier answer never overwrites a later one.
+- While a dossier is `building` it is read every 1.5 s, timed from the start of each read,
+  until a read shows `ready` or `failed`; a failed read does not stop that, and a refresh
+  answered 202 shows `building` at once and starts the polling. Every read takes a ticket
+  when it starts; an answer is drawn only if its ticket is newer than the last one drawn,
+  so a delayed earlier answer never overwrites a later one and slow reads still apply.
+- Every request, body included, has 10 s; past that its outcome is uncertain.
 - `/contested` reads the whole list, then each dossier, six at a time.
 - A 401 on any read or write signs the browser out and opens sign-in, coming back after
   (one place: `api.js`).
@@ -156,9 +159,12 @@ is at the top of `dossier/research/engine.py`):
    budget remains, searches by the company's name and their pages.
 
 Candidates come only from a page's browser text (ruling B-03): Nimble's rendered extract,
-3 units a URL, asked for as markdown (Nimble serves markdown or HTML, no plain text) and
-reduced to the text a browser shows: link targets, images, emphasis and heading marks and
-escapes removed (`pages.visible_text`; plain text passes unchanged). Search snippets serve
+3 units a URL, asked for as markdown (Nimble serves markdown or HTML, no plain text). The
+text a browser shows is the markdown without link targets, images, emphasis and heading
+marks and escapes (`pages.visible_text`, bounded patterns, linear on any input). A sentence
+can make a candidate only if it is a whole Appendix A.1 sentence of both the served text
+and the shown text (ruling R2-2), so an excerpt is always copied from the served text;
+sentences that carry live markdown are dropped. Pages are read off the event loop. Search snippets serve
 discovery and the reading order only. Reads go, while the budget lasts: pages the research
 cites, pages the last ready build's candidates came from (on a refresh, when this build
 finds them; ruling B-06), pages whose snippet already shows field evidence, pages on the

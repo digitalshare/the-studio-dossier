@@ -34,29 +34,32 @@ export async function request(method, path, { body, key, auth = true } = {}) {
   if (key) headers["Idempotency-Key"] = key;
   const current = session();
   if (auth && current) headers.Authorization = `Bearer ${current.token}`;
+  // The time limit covers the whole answer, body included: a body that stalls is no answer.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let response;
+  let data = null;
   try {
-    response = await fetch(path, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal, credentials: "same-origin", cache: "no-store",
-    });
-  } catch {
-    return { kind: "uncertain", message: "The service did not answer." };
+    try {
+      response = await fetch(path, {
+        method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal, credentials: "same-origin", cache: "no-store",
+      });
+    } catch {
+      return { kind: "uncertain", message: "The service did not answer." };
+    }
+    if (response.status >= 500) {
+      return { kind: "uncertain", message: `The service answered ${response.status}.` };
+    }
+    if (response.status !== 204) {
+      try {
+        data = await response.json();
+      } catch {
+        return { kind: "uncertain", message: "The service's answer could not be read." };
+      }
+    }
   } finally {
     clearTimeout(timer);
-  }
-  if (response.status >= 500) {
-    return { kind: "uncertain", message: `The service answered ${response.status}.` };
-  }
-  let data = null;
-  if (response.status !== 204) {
-    try {
-      data = await response.json();
-    } catch {
-      return { kind: "uncertain", message: "The service's answer could not be read." };
-    }
   }
   if (response.ok) return { kind: "ok", status: response.status, data };
   const error = (data && data.error) || {};
@@ -89,14 +92,21 @@ export class Write {
   }
 }
 
-// Latest read wins: each read takes a ticket; an answer is used only if no later read has
-// been started since. Any later read, poll or reload, makes earlier answers stale.
+// Latest read wins: each read takes a ticket when it starts, and an answer is used only if
+// its ticket is newer than that of the last answer used. A delayed earlier answer never
+// replaces a later one, and reads slower than the polling interval still apply.
 export class Reads {
-  constructor() { this.latest = 0; }
+  constructor() {
+    this.issued = 0;
+    this.applied = 0;
+  }
+
   async run(path) {
-    const ticket = ++this.latest;
+    const ticket = ++this.issued;
     const outcome = await request("GET", path);
-    return ticket === this.latest ? outcome : null;
+    if (ticket <= this.applied) return null;
+    if (outcome.kind === "ok" || outcome.kind === "refused") this.applied = ticket;
+    return outcome;
   }
 }
 

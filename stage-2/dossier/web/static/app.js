@@ -7,6 +7,7 @@ import { renderContested } from "./views/contested.js";
 import { renderDossier } from "./views/dossier.js";
 import { renderEvidence } from "./views/evidence.js";
 import { renderList } from "./views/list.js";
+import { notFound } from "./views/common.js";
 
 const app = document.getElementById("app");
 const topbar = document.getElementById("topbar");
@@ -41,6 +42,18 @@ function drawTopbar(current, screen) {
         : [h("a", { href: "/login" }, "Sign in"), h("a", { href: "/signup" }, "Create account")]));
 }
 
+// A domain segment that does not decode (e.g. /dossiers/%E0%A4%A) is no usable domain.
+function withDomain(segment, render) {
+  let domain;
+  try {
+    domain = decodeURIComponent(segment);
+  } catch {
+    replace(app, notFound(segment, 422));
+    return;
+  }
+  render(domain);
+}
+
 function start() {
   const where = route(location.pathname);
   const current = session();
@@ -56,8 +69,8 @@ function start() {
     login: () => renderAuth(app, "login"),
     signup: () => renderAuth(app, "signup"),
     contested: () => renderContested(app),
-    dossier: () => renderDossier(app, decodeURIComponent(where.domain)),
-    evidence: () => renderEvidence(app, decodeURIComponent(where.domain)),
+    dossier: () => withDomain(where.domain, (domain) => renderDossier(app, domain)),
+    evidence: () => withDomain(where.domain, (domain) => renderEvidence(app, domain)),
     missing: () => replace(app, h("div", { class: "empty" }, h("h1", {}, "Page not found"),
       h("p", {}, h("a", { href: "/" }, "Go to the dossiers")))),
   };
