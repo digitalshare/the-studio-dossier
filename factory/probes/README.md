@@ -57,3 +57,13 @@ Further probes: `probe_r04.py` (ruling R-04: statuses with and without a 0.95 s 
 permanent rate_limit on every method), `probe_cold.py CONTAINER` (first builds after a
 container start), and `probe_stage1.py -k fifty_builds | rate_limited | extract_fault |
 newline_in_path`.
+
+Final-run probes: `probe_load.py burst N [--delay S] [--mixed] [--stub URL]` (builds under load,
+read latency, call send times through `dropstub.py` with FAIL=none), `probe_plain_load.py`
+(concurrent builds must cost what one-at-a-time builds cost), `probe_support.py` (runs inside the
+image: the product's support checker against the vectors and `appendixa.py`),
+`probe_drop.py IMAGE --slow --live-host` (the service sees the live Nimble host name, mapped to
+the stub inside its container). The meter's refresh check follows ruling R-02b.
+
+Known probe fragility: the two `F4` corpus cases depend on the mock's corpus-wide ranking
+weights; adding cases can push their page out of reach of every sensible query.

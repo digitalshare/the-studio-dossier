@@ -17,7 +17,7 @@ import json
 import sys
 import time
 
-from appendixa import FIELDS, Corpus, citation_problems
+from appendixa import FIELDS, Corpus, citation_problems, sentences, supported_value
 from common import HERE, Mock, Service, args_parser, kinds
 
 
@@ -53,15 +53,22 @@ def judge(corpus, body, domain, calls, epoch):
 
 
 def reread_problems(domain, calls, previous):
-    """R-02: a refresh re-reads what the last ready build cited: the domain lite search, then
-    one extract for each previously cited URL."""
+    """Ruling R-02b: after the domain lite search, a refresh re-reads a cited URL for each
+    previously known field that the domain search's own texts leave unsupported."""
     out = []
-    if not any(c["method"] == "search" and c["query"] == domain and c["depth"] == "lite" for c in calls):
-        out.append("R-02: refresh made no lite search for the domain")
-    cited = {c["url"] for f in previous["fields"].values() for c in f["citations"]}
+    first = [c for c in calls if c["method"] == "search" and c["query"] == domain
+             and c["depth"] == "lite" and c["status"] == 200]
+    if not first:
+        return ["R-02b: refresh made no lite search for the domain"]
+    texts = [item["text"] for c in first for item in c["served"]]
     asked = [u for c in calls if c["method"] == "extract" and c["status"] == 200 for u in c["urls"]]
-    if cited - set(asked):
-        out.append(f"R-02: previously cited URLs not extracted: {sorted(cited - set(asked))}")
+    for name, field in previous["fields"].items():
+        if field["status"] != "known":
+            continue
+        in_search = any(supported_value(sentence, name, domain) is not None
+                        for text in texts for sentence in sentences(text))
+        if not in_search and not {c["url"] for c in field["citations"]} & set(asked):
+            out.append(f"R-02b: {name} unsupported by the domain search and no cited URL re-read")
     twice = sorted({u for u in asked if asked.count(u) > 1})
     if twice:
         out.append(f"URL extracted more than once in one build: {twice}")

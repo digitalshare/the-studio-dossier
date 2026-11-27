@@ -277,6 +277,20 @@ case("DRY-STOP support only a later name+phrase query returns", Y, 2014,
      "\n{N} was incorporated in 2014.")
 
 
+# The supervisor's R2: no research entries, all six facts past the snippet on pages the early
+# searches return, while shorter pages stuffed with one field's words outrank them in the
+# search aimed at that field, so the one-read-per-field step picks those.
+_LONG = "The register notes below were compiled over several years by volunteers. " * 5
+case("R2 six facts past the snippet on pages the per-field read passes over", Y, 2014,
+     *[" ".join(["{D}"] + [words] * 4) for words in
+       ("registered legal name entity", "headquartered headquarters based office",
+        "chief executive officer CEO", "founded established incorporated founding",
+        "employees employs staff headcount workforce people", "raised funding investment invested")],
+     *[_LONG + "\nRecord kept for {D}.\n" + fact for fact in
+       ("The registered name is {N} GmbH.", "{N} is based in Lisbon.", "The CEO of {N} is Dana Ruiz.",
+        "{N} was founded in 2014.", "{N} employs 120 people.", "{N} has raised $12M.")])
+
+
 def write(target: Path):
     target.mkdir(parents=True, exist_ok=False)
     assert len({c["domain"] for c in CASES}) == len(CASES), "domains collide"
@@ -318,9 +332,34 @@ def run(a):
         assert r.status_code == 202, f"{c['id']}: {r.status_code} {r.text}"
         return svc.settle(token, c["domain"], 120)
 
+    if a.delay:
+        for provider in ("nimble", "tavily"):
+            mock.fault(provider, ["search", "extract", "research"], "delay", a.delay)
+    seconds = {}
+
+    def timed(c, inner=build):
+        import time
+        started = time.monotonic()
+        body = inner(c)
+        seconds[c["domain"]] = time.monotonic() - started
+        return body
+
+    build = timed
     with ThreadPoolExecutor(max_workers=a.parallel) as pool:
         bodies = list(pool.map(build, chosen))
     calls = mock.log()
+    if len(chosen) == 1:
+        order = [c["method"] if c["status"] == 200 else f"{c['method']}!{c['status']}" for c in calls]
+        runs = []
+        for name in order:
+            if runs and runs[-1][0] == name:
+                runs[-1][1] += 1
+            else:
+                runs.append([name, 1])
+        print("calls in order:", " ".join(f"{n}x{k}" for n, k in runs),
+              f"| searches {order.count('search')}, extracts {order.count('extract')}, research "
+              f"{order.count('research')} | {seconds[chosen[0]['domain']]:.2f}s units {bodies[0]['spent_units']} "
+              f"fields known {sum(v['value'] is not None for v in bodies[0]['fields'].values())}/6")
     failed = 0
     for c, body in zip(chosen, bodies):
         bad = []
@@ -379,6 +418,7 @@ def main():
     p.add_argument("command", choices=("gen", "run"))
     p.add_argument("corpus_dir")
     p.add_argument("-k", default="")
+    p.add_argument("--delay", type=float, help="every method of both providers answers after this")
     p.add_argument("--parallel", type=int, default=6)
     a = p.parse_args()
     if a.command == "run":

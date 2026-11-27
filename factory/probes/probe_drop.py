@@ -21,6 +21,7 @@ from common import HERE, Service
 
 DOMAIN = "mosaic-freight.test"
 STUB, SVC = "editor-drop-stub", "editor-drop-svc"
+LIVE_HOST = "sdk.nimbleway.com"
 STUB_PORT, SVC_PORT = 18495, 18496
 
 
@@ -51,12 +52,24 @@ def scenario(image, name, stub_env, base=f"http://{STUB}:8080", domain=DOMAIN):
            "-v", f"{HERE / 'dropstub.py'}:/stub/dropstub.py:ro", "-p", f"127.0.0.1:{STUB_PORT}:8080",
            "-e", "UPSTREAM=http://editor-web:8080", *env,
            "python:3.12-alpine", "python", "-u", "/stub/dropstub.py")
-    docker("run", "-d", "--name", SVC, "--network", "editor-net", "--cpus", "2", "--memory", "3g",
+    hosts = []
+    if LIVE_HOST in base:
+        # The service must believe it talks to Nimble's live host, and must reach only the
+        # stub: a hosts-file entry inside its container maps the name to the stub's address.
+        ip = docker("inspect", "-f", "{{(index .NetworkSettings.Networks \"editor-net\").IPAddress}}",
+                    STUB).strip()
+        assert ip, "no stub address"
+        hosts = ["--add-host", f"{LIVE_HOST}:{ip}"]
+    docker("run", "-d", "--name", SVC, "--network", "editor-net", "--cpus", "2", "--memory", "3g", *hosts,
            "-e", "PORT=8080", "-e", "NIMBLE_API_KEY=local", "-e", f"NIMBLE_BASE_URL={base}/nimble",
            "-e", "TAVILY_API_KEY=local", "-e", f"TAVILY_BASE_URL={base}/tavily",
            "-p", f"127.0.0.1:{SVC_PORT}:8080", image)
     wait(f"http://127.0.0.1:{STUB_PORT}/_log")
     wait(f"http://127.0.0.1:{SVC_PORT}/health")
+    if hosts:
+        seen = docker("exec", SVC, "python", "-c",
+                      f"import socket; print(socket.gethostbyname('{LIVE_HOST}'))").strip()
+        assert seen == hosts[1].split(":")[1], f"{LIVE_HOST} resolves to {seen}, not the stub"
     svc = Service(f"http://127.0.0.1:{SVC_PORT}")
     svc.reset()
     token = svc.login()
@@ -75,6 +88,8 @@ def main():
     p.add_argument("image")
     p.add_argument("--slow", action="store_true")
     p.add_argument("-k", default="")
+    p.add_argument("--live-host", action="store_true",
+                   help=f"NIMBLE_BASE_URL has host {LIVE_HOST}, resolved to the stub")
     a = p.parse_args()
     runs = [
         ("every call dropped", {}, "failed"),
@@ -106,6 +121,8 @@ def main():
                 extra = {"base": f"http://{STUB}:9"} if refused else (
                     {"domain": "windrush-bakery.test"}
                     if live_like or (env or {}).get("FAIL") else {})
+                if a.live_host and not refused:
+                    extra["base"] = f"http://{LIVE_HOST}:8080"
                 svc, body, after, log, took = scenario(a.image, name, env or {}, **extra)
                 if live_like and body["fields"]["founded_year"]["value"] != 2008:
                     bad.append(f"founded_year {body['fields']['founded_year']['value']!r}: the research "

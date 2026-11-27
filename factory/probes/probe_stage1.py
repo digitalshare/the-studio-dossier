@@ -1201,6 +1201,33 @@ def newline_in_path_domain(x, ok):
     x.svc.settle(t, D)
 
 
+@probe
+def reset_in_a_refresh_first_half_second(x, ok):
+    """A-22 / R-02b: a refresh waits up to 0.5 s for its domain search before re-reading; a
+    reset or import inside that window must leave nothing running."""
+    for how in ("reset", "import"):
+        for after in (0.05, 0.2, 0.45, 0.6):
+            t, _ = x.fresh()
+            for d in (D, E):
+                x.built(t, d)
+            doc = x.svc.get("/_test/export").json()
+            x.mock.reset()
+            x.delay(2, METHODS)
+            for d in (D, E):
+                x.svc.refresh(t, d)
+            time.sleep(after)
+            if how == "reset":
+                x.svc.reset()
+            else:
+                ok.status(x.svc.post("/_test/import", json=doc), 204)
+            time.sleep(2.6)
+            before = len(x.mock.log())
+            time.sleep(6)
+            late = x.mock.log()[before:]
+            ok(not late, f"A-22 refresh, {how} after {after}s: {len(late)} calls sent after the swap "
+                         f"{[(c['method'], c['urls'] or c['query']) for c in late][:4]}")
+
+
 def main():
     p = args_parser(__doc__)
     p.add_argument("-k", default="", help="only probes whose name contains this")
