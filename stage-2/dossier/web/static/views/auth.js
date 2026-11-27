@@ -7,7 +7,7 @@ import { h, replace } from "../dom.js";
 function nextPath() {
   try {
     const next = new URL(new URLSearchParams(location.search).get("next") || "/", location.origin);
-    return next.origin === location.origin ? next.pathname + next.search : "/";
+    return next.origin === location.origin ? next.href : "/"; // the full URL: never "//host"
   } catch {
     return "/";
   }

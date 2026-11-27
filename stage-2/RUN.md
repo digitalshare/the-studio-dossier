@@ -47,7 +47,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | Variable | Default | Meaning |
 |---|---|---|
 | `DOSSIER_NAME_SEARCHES` | `1` | Last discovery step: searches by the company's name, when budget remains |
-| `DOSSIER_READ_UNPROMISING` | `0` | `1`: also read returned pages that name the company but whose snippet shows no field evidence and that are not on its own host. Off by ruling R2-1 (a recorded departure from B-07) |
+| `DOSSIER_READ_UNPROMISING` | `1` | Last read step: also read returned pages that name the company but whose snippet shows no field evidence (ruling B-07; ruling R2-1, which set `0`, is withdrawn). `0` skips them, except own-host pages: cheaper, but a long page whose first lines name no field can hold candidates |
 | `DOSSIER_MAX_BLIND_READS` | `3` | Pages read per build that do not name the company (R-05 / B-07 on the Nimble-only route); negative reads them all |
 | `DOSSIER_TAVILY_FALLBACK` | `1` | Domain search via Tavily when Nimble refuses it (needs `TAVILY_API_KEY`) |
 | `DOSSIER_CALL_TIMEOUT` | `40` | Seconds per provider request (at least 30) |
@@ -168,9 +168,8 @@ sentences that carry live markdown are dropped. Pages are read off the event loo
 discovery and the reading order only. Reads go, while the budget lasts: pages the research
 cites, pages the last ready build's candidates came from (on a refresh, when this build
 finds them; ruling B-06), pages whose snippet already shows field evidence, pages on the
-company's own host, then at most three that do not name the company (ruling B-07). Pages
-that name the company but whose snippet shows no field evidence are skipped (ruling R2-1;
-`DOSSIER_READ_UNPROMISING=1` reads them last).
+company's own host, the other pages that name the company, then at most three that do not
+(ruling B-07).
 
 The budget is held for what must come first: the research's 25 units are reserved at the
 start and kept through its retries; until it answers, 18 units (six renders) stay free for

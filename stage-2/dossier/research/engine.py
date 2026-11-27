@@ -17,9 +17,9 @@ Candidates come only from a page's browser text (ruling B-03): Nimble's rendered
 budget lasts (ruling B-19): pages the research cites, pages the last ready build's
 candidates came from (on a refresh, when this build's searches or research return them;
 ruling B-06), pages whose snippet shows field evidence, pages on the company's own host,
-then at most ``max_blind_reads`` pages that do not name the company (ruling B-07). Other
-pages that name the company but whose snippet shows no field evidence are skipped unless
-``read_unpromising`` is set (ruling R2-1).
+the other pages that name the company, then at most ``max_blind_reads`` pages that do not
+(ruling B-07). With ``read_unpromising`` off, pages that name the company but whose
+snippet shows no field evidence (and are not on its own host) are skipped.
 
 Budget: the research's 25 units are reserved before anything else and held through its
 retries; until it answers, six renders' worth of units stay free for the pages it cites;
@@ -32,6 +32,7 @@ import logging
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Awaitable
 from urllib.parse import urlsplit
@@ -80,9 +81,10 @@ def _env_float(name: str, default: float) -> float:
 class Settings:
     """Strategy knobs, read from the environment; the defaults are the measured best."""
     name_searches: bool = True       # step 4: searches by the company's name
-    read_unpromising: bool = False   # last step: also read pages whose snippet shows no
+    read_unpromising: bool = True    # last step: also read pages whose snippet shows no
                                      # field evidence and that are not on the company's
-                                     # own host (ruling R2-1: off)
+                                     # own host (B-07; R2-1, which turned it off, is
+                                     # withdrawn: such pages can hold candidates)
     max_blind_reads: int = 3         # pages read per build that do not name the company
     call_timeout: float = 40.0       # per provider request (A-09: at least 30 s)
     build_seconds: float = 270.0     # the engine's own end (A-09: < 300 s; at least 150 s,
@@ -93,7 +95,7 @@ class Settings:
     def from_env(cls) -> Settings:
         return cls(
             name_searches=os.environ.get("DOSSIER_NAME_SEARCHES", "1") != "0",
-            read_unpromising=os.environ.get("DOSSIER_READ_UNPROMISING", "0") != "0",
+            read_unpromising=os.environ.get("DOSSIER_READ_UNPROMISING", "1") != "0",
             max_blind_reads=int(_env_float("DOSSIER_MAX_BLIND_READS", 3)),
             call_timeout=max(30.0, _env_float("DOSSIER_CALL_TIMEOUT", 40.0)),
             build_seconds=min(280.0, max(150.0, _env_float("DOSSIER_BUILD_SECONDS", 270.0))),
@@ -232,7 +234,7 @@ class _Build:
 
         if not blind:
             return [u for u in signalled if due(u)]
-        if not self.settings.read_unpromising:  # ruling R2-1; own-host pages stay
+        if not self.settings.read_unpromising:  # own-host pages stay
             signalled = [u for u in signalled if due(u) or self._own_host(u)]
         others = [u for u in candidates if u not in self.cited and not self._signalled(u)]
         others.sort(key=lambda u: (u not in self.previous, rank.get(u, (0, 0))))  # B-06
@@ -259,7 +261,8 @@ class _Build:
         if text and text.strip():
             # Reading a page is CPU work on untrusted text: off the event loop, so /health,
             # other builds and their deadlines never wait on it.
-            supported, meta = await asyncio.to_thread(_read_page, text, self.company)
+            supported, meta = await asyncio.get_running_loop().run_in_executor(
+                _PAGE_READERS, _read_page, text, self.company)
             self.evidence.add_supported(url, "nimble", supported, meta)
             self._publish()
 
@@ -295,6 +298,11 @@ class _Build:
         hit = self.hits.get(url)
         return hit is not None and bool(self.company.name_or_domain.search(hit.title)
                                         or self.company.name_or_domain.search(hit.snippet))
+
+
+# Page reading has its own threads, so it never queues behind (or in front of) the work
+# WebRouter hands to the loop's default executor before each request.
+_PAGE_READERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="page-reader")
 
 
 def _read_page(text: str, company: Company) -> tuple[list, tuple[str | None, str | None]]:

@@ -101,6 +101,11 @@ export class Reads {
     this.applied = 0;
   }
 
+  // Make every read started so far stale (a write has changed what they would show).
+  supersede() {
+    this.applied = this.issued;
+  }
+
   async run(path) {
     const ticket = ++this.issued;
     const outcome = await request("GET", path);

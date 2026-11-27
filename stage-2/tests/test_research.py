@@ -313,7 +313,8 @@ def test_cancelling_a_build_stops_its_calls():
     assert before == after
 
 
-# Budget held for the research and the pages it cites (supervisor F1), ruling R2-1
+# Budget held for the research and the pages it cites (supervisor F1); the knob that skips
+# unpromising pages
 
 class ManyPages(FakeRouter):
     """Each distinct query returns the next ten searchable pages, so a build discovers
@@ -368,19 +369,19 @@ def test_research_keeps_its_units_through_a_429():
     assert spent <= 80 and len(result.fields["founded_year"]) == 5
 
 
-def test_unpromising_pages_are_skipped_except_on_the_companys_own_host():
+def test_unpromising_pages_are_read_by_default_and_skipped_only_when_asked():
     own = _page("https://acme-robotics.test/story", "Acme Robotics has raised $12M.")
     foreign = _page("https://blog.test/acme-robotics", "Acme Robotics was founded in 2014.",
                     kind="news")
     # snippets show no field evidence: the static text differs from the browser text
     own["static"], foreign["static"] = "Kind: own\n\nOur story.", "Kind: news\n\nA story."
     router = FakeRouter([own, foreign])
-    run_engine(router)
-    rendered = {u for _, u in calls(router, "render")}
-    assert own["url"] in rendered and foreign["url"] not in rendered  # ruling R2-1
+    run_engine(router)  # default: every page that names the company is read (B-07)
+    assert {u for _, u in calls(router, "render")} >= {own["url"], foreign["url"]}
     router = FakeRouter([own, foreign])
-    run_engine(router, settings=Settings(read_unpromising=True))
-    assert foreign["url"] in {u for _, u in calls(router, "render")}
+    run_engine(router, settings=Settings(read_unpromising=False))
+    rendered = {u for _, u in calls(router, "render")}
+    assert own["url"] in rendered and foreign["url"] not in rendered  # own host still read
 
 
 def test_a_previous_page_that_no_longer_names_the_company_is_read_first_of_the_blind():

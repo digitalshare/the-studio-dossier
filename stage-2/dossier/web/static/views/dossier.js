@@ -66,6 +66,7 @@ export function renderDossier(app, domain) {
       replace(actionSlot, notice("success", null, "Refresh started.", "The dossier updates when it finishes."));
       // The answer says the dossier is building: show that now and follow the build, even
       // if the next read fails.
+      reads.supersede(); // a read sent before the 202 must not put the old state back
       last = { ...last, state: outcome.data.state };
       draw(last);
       follow(last.state === "building");
@@ -160,7 +161,8 @@ function fieldCard(name, label, field) {
       },
       h("blockquote", { class: "break" }, `“${c.excerpt}”`),
       h("div", { class: "meta" },
-        safeLink(c.url, c.url, { class: "break" }),
+        // a stable id keeps keyboard focus on the link when a poll redraws the dossier
+        safeLink(c.url, c.url, { class: "break", id: `citation-link-${name}-${i + 1}` }),
         h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`),
         sourceKind(candidates, c))))));
 }
