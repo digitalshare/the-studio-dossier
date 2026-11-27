@@ -27,6 +27,7 @@ class Evidence:
         self._support: dict[str, dict[FieldValue, dict[tuple[str, str], str]]] = {
             name: {} for name in FIELD_NAMES}
         self._from_snippet: set[tuple[str, str]] = set()
+        self._page_urls: set[str] = set()  # URLs with page text (not only research claims)
 
     def replace_page(self, url: str, provider: str, sentences: list[str]) -> None:
         """The page's full text is held: excerpts of this URL from a snippet that its
@@ -47,6 +48,7 @@ class Evidence:
         self.add_sentences(url, provider, sentences)
 
     def add_sentences(self, url: str, provider: str, sentences: list[str]) -> None:
+        self._page_urls.add(url)
         for sentence in sentences:
             for name in FIELD_NAMES:
                 value = supported_value(sentence, name, self.company)
@@ -74,8 +76,9 @@ class Evidence:
         """One value per supported field, chosen deterministically (ruling A-26): the value
         supported by the most distinct pages, then one the company's own site supports,
         then the lexically first. Each is cited by up to ``max_citations`` of its excerpts,
-        preferring pages that also support other fields' values, so that a refresh has
-        fewer pages to re-read (ruling R-02)."""
+        preferring pages that also support other fields' values (so that a refresh has
+        fewer pages to re-read, ruling R-02b), then pages a search returned over pages only
+        research cited."""
         chosen = {}
         for name, values in self._support.items():
             if values:
@@ -89,8 +92,9 @@ class Evidence:
         result = {}
         for name, value in chosen.items():
             excerpts = sorted(self._support[name][value].items(),
-                              key=lambda item: (-shared[item[0][0]], not self._own(item[0][0]),
-                                                item[0]))
+                              key=lambda item: (-shared[item[0][0]],
+                                                item[0][0] not in self._page_urls,
+                                                not self._own(item[0][0]), item[0]))
             citations, seen_urls = [], set()
             for (url, text), provider in excerpts:
                 if url in seen_urls:

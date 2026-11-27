@@ -246,3 +246,30 @@ def test_claims_and_snippets_follow_the_cut_rules():
     assert snippet_sentences("... Acme Robotics was founded in 2014. More text here") == []
     assert snippet_sentences("and so Acme Robotics was founded. Acme Robotics is based in Porto. x") == [
         "Acme Robotics is based in Porto."]
+
+
+def test_cancelling_a_refresh_stops_its_domain_search():
+    class Slow(FakeRouter):
+        async def search(self, query, **kwargs):
+            self.calls.append(("search", query))
+            await asyncio.sleep(0.3)
+            raise _refusal(500)  # refused: the search would retry if left running
+
+    router = Slow(FULL)
+    previous = {"ceo": Finding("Dana Ruiz", (Citation(
+        "https://acme-robotics.test/team", "Dana Ruiz is the CEO of Acme Robotics.", "nimble"),))}
+
+    async def body():
+        engine = WebEngine(Settings())
+        engine._router = router  # noqa: SLF001
+        job = BuildJob(domain="acme-robotics.test", previous=previous, record_spend=lambda u: None)
+        task = asyncio.ensure_future(engine.research(job))
+        await asyncio.sleep(0.1)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        calls = len(router.calls)
+        await asyncio.sleep(2.0)
+        return calls, len(router.calls)
+
+    before, after = asyncio.run(body())
+    assert before == after == 1

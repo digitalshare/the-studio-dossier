@@ -72,8 +72,8 @@ class Settings:
     merged_field_search: bool = False  # step 2 as one search for all missing fields
     reread_after_search: bool = True   # refresh: re-read cited URLs only for fields the
                                        # domain search leaves unsupported
-    widen_until_dry: bool = True     # phrase-by-phrase widening stops at a search that
-                                     # returns no unread page about the company
+    widen_until_dry: bool = True     # phrase-by-phrase widening of a field stops at an
+                                     # answered search that adds no unread page
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -95,6 +95,8 @@ class Settings:
 SNIPPET_LENGTH = 300  # a lite snippet shows at most this much prose
 SLOW_AFTER_SECONDS = 3.0  # a build this far in before widening has slow providers
 FAST_ANSWER_SECONDS = 0.5  # a search answered this quickly comes from a fast provider
+MIN_DRY_ANSWERS = 2  # answered phrase searches per field before one that adds no page
+                     # may end that field's widening
 
 
 class _Build:
@@ -148,7 +150,12 @@ class _Build:
         inside its time."""
         search = asyncio.ensure_future(self._domain_search())
         if self.settings.reread_after_search:
-            done, _ = await asyncio.wait({search}, timeout=FAST_ANSWER_SECONDS)
+            try:
+                done, _ = await asyncio.wait({search}, timeout=FAST_ANSWER_SECONDS)
+            except asyncio.CancelledError:
+                search.cancel()  # asyncio.wait does not cancel what it waits on (A-22)
+                await asyncio.gather(search, return_exceptions=True)
+                raise
             if done:
                 await search
                 if self.evidence.missing():
@@ -224,14 +231,14 @@ class _Build:
         return [f"{name} {phrase}" for phrase in STATEMENT_PHRASES[field]]
 
     async def _searches(self, queries: list[str]) -> list[str]:
-        """Run the queries not run yet, as many as the budget allows; the ones run."""
+        """Run the queries not run yet, as many as the budget allows; the ones answered."""
         chosen: list[str] = []
         for query in queries:
             if query not in self.queries and query not in chosen and self.gw.budget.can_afford(
                     SEARCH_COST[("nimble", "lite")] * (len(chosen) + 1)):
                 chosen.append(query)
-        await asyncio.gather(*(self._search(q) for q in chosen))
-        return chosen
+        answered = await asyncio.gather(*(self._search(q) for q in chosen))
+        return [q for q, ok in zip(chosen, answered) if ok]
 
     async def _field_searches(self, fields: list[str]) -> list[str]:
         """One search aimed at each field, or one aimed at them all."""
@@ -321,24 +328,32 @@ class _Build:
             missing = self.evidence.missing()
             if not missing:
                 return
-            queries = [q for r in group for f in missing for q in self._widening_queries(r, f)]
-            if group == (2,) and self.settings.widen_until_dry and not self._started_slow():
-                await self._searches_until_dry(queries)
+            if group == (2,) and self.settings.widen_until_dry:
+                await asyncio.gather(*(self._phrase_searches(f) for f in missing))
             else:
-                await self._searches(queries)
+                await self._searches([q for r in group for f in missing
+                                      for q in self._widening_queries(r, f)])
             if self.evidence.missing() and index >= len(rounds) - 2:
                 await self._read_all_unread()
 
-    async def _searches_until_dry(self, queries: list[str]) -> None:
-        """Run the queries one at a time until one returns no unread page about the
-        company, or every field is supported."""
-        for query in queries:
-            if not self.evidence.missing():
+    async def _phrase_searches(self, field: str) -> None:
+        """The field's phrase-by-phrase searches, one at a time, stopping for this field
+        once it is supported or, after at least ``MIN_DRY_ANSWERS`` answered searches, at
+        an answered search that returns no unread page. When the build turns slow, the
+        rest run at once."""
+        queries = self._widening_queries(2, field)
+        answered = 0
+        for index, query in enumerate(queries):
+            if field not in self.evidence.missing():
                 return
-            before = {u for u in self._unread() if self._about_company(u)}
+            if self._started_slow():
+                await self._searches(queries[index:])
+                return
+            before = set(self._unread())
             if not await self._searches([query]):
-                continue
-            if not {u for u in self._unread() if self._about_company(u)} - before:
+                continue  # refused, lost or not affordable: it proves nothing
+            answered += 1
+            if answered >= MIN_DRY_ANSWERS and not set(self._unread()) - before:
                 return
 
     def _started_slow(self) -> bool:
