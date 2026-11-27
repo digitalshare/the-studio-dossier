@@ -23,6 +23,7 @@ Run with the kickoff virtualenv (`sf-buildathon-2026/.venv/bin/python`):
 
 ```sh
 python meter.py [--weather] [--epoch 1] [--json NEW_FILE]   # economy meter: build + refresh, 12 companies
+python meter.py --epoch-switch    # epoch-0 build, epoch-1 refresh (S1-118/119, R-02 floor)
 python probe_stage1.py --service2 http://127.0.0.1:18482 [-k NAME] [--slow]
 ```
 

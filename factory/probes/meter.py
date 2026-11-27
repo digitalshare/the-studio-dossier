@@ -52,10 +52,26 @@ def judge(corpus, body, domain, calls, epoch):
     return rows, problems
 
 
-def run_pass(name, svc, mock, token, corpus, a, history):
+def reread_problems(domain, calls, previous):
+    """R-02: a refresh re-reads what the last ready build cited: the domain lite search, then
+    one extract for each previously cited URL."""
+    out = []
+    if not any(c["method"] == "search" and c["query"] == domain and c["depth"] == "lite" for c in calls):
+        out.append("R-02: refresh made no lite search for the domain")
+    cited = {c["url"] for f in previous["fields"].values() for c in f["citations"]}
+    asked = [u for c in calls if c["method"] == "extract" and c["status"] == 200 for u in c["urls"]]
+    if cited - set(asked):
+        out.append(f"R-02: previously cited URLs not extracted: {sorted(cited - set(asked))}")
+    twice = sorted({u for u in asked if asked.count(u) > 1})
+    if twice:
+        out.append(f"URL extracted more than once in one build: {twice}")
+    return out
+
+
+def run_pass(name, svc, mock, token, corpus, a, epoch, previous):
     results = []
     for domain in sorted(corpus.companies):
-        mock.reset(a.epoch)
+        mock.reset(epoch)
         if a.weather:
             mock.weather(True)
         before = 0 if name == "build" else svc.dossier(token, domain)["spent_units"]
@@ -65,14 +81,16 @@ def run_pass(name, svc, mock, token, corpus, a, history):
         body = svc.settle(token, domain, a.wait)
         seconds = time.monotonic() - started
         calls = mock.log()
-        history.extend(calls)
         svc.dossier(token, domain)
         svc.get("/dossiers", token)
         time.sleep(a.quiet)
         late = mock.log()[len(calls):]
         units = sum(c["cost"] for c in calls)
-        # citations may only come from what a provider served to this service since its reset
-        rows, problems = judge(corpus, body, domain, history, a.epoch)
+        # S1-118: a build's citations are text served in that build
+        rows, problems = judge(corpus, body, domain, calls, epoch)
+        if name == "refresh":
+            problems += reread_problems(domain, calls, previous[domain])
+        previous[domain] = body
         if body["state"] != "ready":
             problems.append(f"state {body['state']}")
         if units != body["spent_units"] - before:
@@ -119,14 +137,27 @@ def floors(epoch):
     return out
 
 
-def compare_floors(results, epoch):
+def refresh_floors():
+    """{domain: (A, B, Bm)} from the R-02 refresh floor table (epoch-0 build, epoch-1 refresh)."""
+    path = HERE.parent / "ledger" / "economy-floor-stage1.md"
+    out = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if len(cells) == 7 and all(c.isdigit() for c in cells[1:5]):
+                out[cells[0] + ".test"] = tuple(int(c) for c in cells[2:5])
+    return out
+
+
+def compare_floors(results, epoch, refresh=False):
     """Measured units beside B and Bm. Totals are compared only when every field status
     matches the oracle."""
-    found = floors(epoch)
+    found = refresh_floors() if refresh else floors(epoch)
     if any(r["domain"] not in found for r in results):
         print("floor table not found for every company: no floor comparison")
         return
-    print(f"beside the floor (fresh build, epoch {epoch}):  company  measured / B / Bm")
+    label = "R-02 refresh, epoch 0 build then epoch 1" if refresh else f"fresh build, epoch {epoch}"
+    print(f"beside the floor ({label}):  company  measured / B / Bm")
     mismatched = []
     for r in results:
         _, b, bm = found[r["domain"]]
@@ -179,6 +210,8 @@ def main():
     p = args_parser(__doc__)
     p.add_argument("--weather", action="store_true")
     p.add_argument("--epoch", type=int, default=0)
+    p.add_argument("--epoch-switch", action="store_true",
+                   help="build in epoch 0, switch the mock to epoch 1, refresh (S1-118/119, R-02)")
     p.add_argument("--wait", type=float, default=120)
     p.add_argument("--quiet", type=float, default=0.5, help="seconds watched for late calls")
     p.add_argument("--no-refresh", action="store_true")
@@ -187,12 +220,17 @@ def main():
     corpus, svc, mock = Corpus(a.corpus), Service(a.service), Mock(a.mock, a.token)
     svc.reset()
     token = svc.login()
-    history, out, bad = [], {}, 0
+    previous, out, bad = {}, {}, 0
+    if a.epoch_switch and (a.epoch != 0 or a.no_refresh):
+        p.error("--epoch-switch builds in epoch 0 and refreshes in epoch 1")
     for name in ["build"] + ([] if a.no_refresh else ["refresh"]):
-        results = run_pass(name, svc, mock, token, corpus, a, history)
+        epoch = 1 if a.epoch_switch and name == "refresh" else a.epoch
+        results = run_pass(name, svc, mock, token, corpus, a, epoch, previous)
         summary = report(name, results)
         if name == "build":
-            compare_floors(results, a.epoch)
+            compare_floors(results, epoch)
+        elif a.epoch_switch:
+            compare_floors(results, epoch, refresh=True)
         out[name] = {"summary": summary, "companies": results}
         bad += summary["problems"]
     mock.reset(0)

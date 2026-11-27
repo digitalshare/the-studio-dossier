@@ -1067,6 +1067,53 @@ def import_fuzz_never_guard_400(x, ok):
     ok(snapshot(s, t) == base, "restore differs")
 
 
+@probe
+def reset_and_import_stop_provider_calls(x, ok):
+    """A-22: after a reset or import, calls already sent may still be answered, but a replaced
+    build makes no new one. Every call is delayed 2 s, so a call logged more than 2.5 s after
+    the swap was sent after it. Swapping at several moments catches each phase of a build."""
+    for how in ("reset", "import"):
+        for after in (0.5, 2.5, 4.5, 6.5):
+            t, _ = x.fresh()
+            doc = x.svc.get("/_test/export").json()
+            x.delay(2, METHODS)
+            for domain in ("ostrava-mobility.test", "quillmate.test", D):
+                x.svc.create(t, domain)
+            time.sleep(after)
+            if how == "reset":
+                x.svc.reset()
+            else:
+                ok.status(x.svc.post("/_test/import", json=doc), 204)
+            time.sleep(2.5)
+            before = len(x.mock.log())
+            time.sleep(9)
+            late = x.mock.log()[before:]
+            ok(not late, f"A-22 {how} after {after}s: {len(late)} calls sent after the swap: "
+                         f"{[(c['provider'], c['method']) for c in late][:6]}")
+
+
+@probe
+def audit_gaps(x, ok):
+    """Cases the code audit of 657b331 found that this set had missed."""
+    t, _ = x.fresh()
+    s = x.svc
+    ok.status(s.create(t, "www.www.windrush-bakery.test"), 202, what="www.www create")
+    s.settle(t, "www.www.windrush-bakery.test")
+    doc = s.get("/_test/export").json()
+    ok.status(s.post("/_test/import", json=doc), 204, what="import of an export holding a www.x dossier")
+    for path in ("/dossiers/", f"/dossiers/{D}/", "/health/"):
+        ok.status(s.get(path, t), 404, "not_found", f"A-18 trailing slash {path}")
+    for raw in (b'{"domain": "a.test", "n": NaN}', b'{"domain": "a.test", "n": Infinity}'):
+        ok.status(s.req("POST", "/dossiers", t, idem=key(), content=raw), 400, "malformed_request",
+                  f"non-JSON constant {raw!r}")
+    ok.status(s.post("/_test/reset", json={"now": "not a time", "users": "x"}), 400,
+              "malformed_request", "A-15 wrong type wins over invalid value in reset")
+    bad = fixture("not a time")
+    bad["users"][0]["email"] = 5
+    ok.status(s.post("/_test/reset", json=bad), 400, "malformed_request", "A-15 nested wrong type wins")
+    ok.status(s.get("/dossiers", t), 200, what="rejected resets changed nothing")
+
+
 def main():
     p = args_parser(__doc__)
     p.add_argument("-k", default="", help="only probes whose name contains this")
