@@ -47,12 +47,17 @@ def kind_of(page: dict, domain: str) -> str:
     return "own" if normalise_host(urlsplit(page["url"]).hostname or "") == domain else "aggregator"
 
 
+def trimmed(value):
+    """Two values are the same, and are ordered, after removing surrounding whitespace."""
+    return value.strip() if isinstance(value, str) else value
+
+
 def rank_key(candidate: dict):
     """Smaller sorts first = ranked higher."""
     published = parse_published(candidate["published_at"])
     return (AUTHORITY[candidate["kind"]], published is None,
             -published.timestamp() if published else 0.0, candidate["url"],
-            PROVIDER_ORDER.get(candidate.get("provider"), 0), candidate["value"])
+            PROVIDER_ORDER.get(candidate.get("provider"), 0), trimmed(candidate["value"]))
 
 
 class Corpus2(Corpus):
@@ -64,7 +69,10 @@ class Corpus2(Corpus):
     def evidence_pages(self, domain, epoch=0):
         pages = {p["url"]: p for p in self.pages(epoch) if p.get("searchable", True)}
         claims = self.companies[domain].get("research", {}).get("nimble", {}).get(str(epoch), [])
-        for claim in claims:
+        answered = {}
+        for claim in claims:        # the mock answers one claim per field: the first entry
+            answered.setdefault(claim["field"], claim)
+        for claim in answered.values():
             for p in self.pages(epoch):
                 if p["url"] == claim["url"]:
                     pages[p["url"]] = p
@@ -98,7 +106,7 @@ class Corpus2(Corpus):
         """{field: (selected value or None, status)}"""
         out = {}
         for f, rows in self.candidates(domain, epoch).items():
-            values = {r["value"] for r in rows}
+            values = {trimmed(r["value"]) for r in rows}
             status = "unknown" if not values else "known" if len(values) == 1 else "contested"
             out[f] = (rows[0]["value"] if rows else None, status)
         return out
