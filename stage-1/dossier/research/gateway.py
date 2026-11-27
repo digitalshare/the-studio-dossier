@@ -32,8 +32,13 @@ EXTRACT_COST = {"nimble": 1, "tavily": 2}
 RESEARCH_COST = 25
 BUDGET_UNITS = 80
 
-REFUSED_RETRIES = 2        # further attempts after a 429/5xx refusal
+REFUSED_RETRIES = 3        # further attempts after a 429/5xx refusal: a call refused
+                           # three times in a row is answered on its next attempt
 RETRY_WAIT_SECONDS = 1.1   # a repeat within 1 s of a 429 is refused again
+METHOD_DOWN_AFTER = 2      # distinct calls of one method refused on every attempt before
+                           # the method is not tried again in this build
+MIN_CALL_SECONDS = 30.0    # no call starts with less than this left (ruling A-09)
+RESEARCH_SECONDS = 240.0   # how long a research run is waited for (live runs take minutes)
 
 
 class CallFailed(Exception):
@@ -97,39 +102,43 @@ class Gateway:
         self._deadline = deadline
         self._call_timeout = call_timeout
         self.tavily = tavily
-        self._down: set[tuple[str, str]] = set()
+        self._refused: dict[tuple[str, str], int] = {}  # method -> calls refused throughout
 
     def remaining(self) -> float:
         return self._deadline - time.monotonic()
 
+    def _method_down(self, method: tuple[str, str]) -> bool:
+        return self._refused.get(method, 0) >= METHOD_DOWN_AFTER
+
     async def _attempt(self, cost: int, call: Callable[[], Awaitable[T]], what: str,
-                       method: tuple[str, str], retries: int = REFUSED_RETRIES) -> T | None:
-        """Run ``call`` with its cost reserved; None for an extract with no page. A method
-        whose call is refused on every attempt is not tried again in this build."""
-        if method in self._down:
-            raise CallFailed(f"{what}: refused earlier")
+                       method: tuple[str, str], retries: int = REFUSED_RETRIES,
+                       success: bool = True) -> T | None:
+        """Run ``call`` with its cost reserved; None for an extract with no page. With
+        ``success`` False an answer does not yet make the build a success (a research run
+        that is only accepted)."""
+        if self._method_down(method):
+            raise CallFailed(f"{what}: {method[1]} refused throughout earlier")
         for attempt in range(1 + retries):
             if attempt:
-                if self.remaining() < RETRY_WAIT_SECONDS + 1:
-                    break
                 await asyncio.sleep(RETRY_WAIT_SECONDS)
-            if self.remaining() <= 1 or not self.budget.reserve(cost):
+            if self.remaining() < MIN_CALL_SECONDS or not self.budget.reserve(cost):
                 raise CallFailed(f"{what}: no budget or time left")
-            charged = True
             try:
                 result = await asyncio.wait_for(
-                    call(), min(self._call_timeout + 5, max(self.remaining(), 1)))
+                    call(), min(self._call_timeout + 5, self.remaining()))
             except ExtractFailedError:
                 self.budget.settle(cost, charged=True)
                 return None  # answered with no page: charged, not a success
             except ProviderError as exc:
                 status = exc.status_code
-                charged = status is None  # no answer arrived: timeout or connection
-                self.budget.settle(cost, charged)
-                if status is not None and (status == 429 or status >= 500):
+                if status is None or status < 400:  # no answer, or an unusable answer
+                    self.budget.settle(cost, charged=True)
+                    raise CallFailed(f"{what}: {exc}", lost=status is None) from exc
+                self.budget.settle(cost, charged=False)  # refused with an error status
+                if status == 429 or status >= 500:
                     log.info("%s refused with %s (attempt %d)", what, status, attempt + 1)
                     continue
-                raise CallFailed(f"{what}: {exc}", lost=status is None) from exc
+                raise CallFailed(f"{what}: {exc}") from exc
             except WebRouterError as exc:  # refused inside WebRouter: no request was sent
                 self.budget.settle(cost, charged=False)
                 raise CallFailed(f"{what}: {exc}") from exc
@@ -137,12 +146,13 @@ class Gateway:
                 self.budget.settle(cost, charged=True)
                 raise CallFailed(f"{what}: no answer", lost=True) from exc
             except asyncio.CancelledError:
-                self.budget.settle(cost, charged=True)
+                self.budget.settle(cost, charged=True)  # sent: it costs (spec §9)
                 raise
             self.budget.settle(cost, charged=True)
-            self._job.succeeded = True
+            if success:
+                self._job.succeeded = True
             return result
-        self._down.add(method)
+        self._refused[method] = self._refused.get(method, 0) + 1
         raise CallFailed(f"{what}: refused")
 
     async def search(self, query: str, provider: str = "nimble",
@@ -172,19 +182,23 @@ class Gateway:
         return None
 
     async def research(self, query: str, fields: tuple[str, ...]) -> list[Claim]:
+        """One research run: started once (25 units once accepted, never restarted), then
+        waited for; a refused or lost status check is simply asked again."""
         schema = {"type": "object",
                   "properties": {name: {"type": ["string", "integer", "null"]}
                                  for name in fields}}
+        what = f"research {query!r}"
 
-        def call() -> Awaitable[Any]:
-            return self._router.research(query, provider="nimble", output_schema=schema,
-                                         timeout=None)
+        def submit() -> Awaitable[Any]:
+            return self._router.submit_research(query, provider="nimble", output_schema=schema)
 
-        response = await self._attempt(RESEARCH_COST, call, f"research {query!r}",
-                                       ("nimble", "research"))
-        structured = response.structured or {} if response is not None else {}
+        run = await self._attempt(RESEARCH_COST, submit, what, ("nimble", "research"),
+                                  success=False)
+        response = await self._research_result(run, what)
+        self._job.succeeded = True
+        structured = response.structured or {}
         claims = []
-        for citation in response.citations if response is not None else []:
+        for citation in response.citations:
             name = (citation.field or "").removeprefix("$.")
             if name not in fields or structured.get(name) is None:
                 continue
@@ -194,3 +208,20 @@ class Gateway:
             claims.extend(Claim(field=name, value=structured[name], url=citation.url,
                                 excerpt=excerpt) for excerpt in excerpts)
         return claims
+
+    async def _research_result(self, run: Any, what: str) -> Any:
+        give_up = time.monotonic() + min(RESEARCH_SECONDS, max(self.remaining() - 1, 1))
+        while True:
+            left = give_up - time.monotonic()
+            if left <= 0:
+                raise CallFailed(f"{what}: no result in time")
+            try:
+                return await asyncio.wait_for(run.aresult(timeout=None), left)
+            except ProviderError as exc:
+                status = exc.status_code
+                if status is not None and status != 429 and status < 500:
+                    raise CallFailed(f"{what}: the run failed: {exc}") from exc
+                log.info("%s: status check answered %s; asking again", what, status)
+            except (asyncio.TimeoutError, WebRouterError) as exc:
+                raise CallFailed(f"{what}: no result in time") from exc
+            await asyncio.sleep(RETRY_WAIT_SECONDS)

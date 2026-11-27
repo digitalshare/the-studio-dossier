@@ -42,7 +42,7 @@ def prose_of(text: str) -> str:
     return ""  # header only
 
 
-def _looks_like_header(line: str) -> bool:
+def looks_like_header(line: str) -> bool:
     name, colon, value = line.partition(":")
     if colon and name.strip() in KNOWN_HEADERS:
         return True
@@ -64,26 +64,35 @@ def full_text_sentences(text: str) -> list[str]:
     return _citable(split_prose(prose_of(text)))
 
 
-_LEADING_ELLIPSIS = re.compile(r"^\s*(\.\.\.|…)")
+_ELLIPSIS = re.compile(r"\.\.\.|…")
 
 
 def snippet_sentences(snippet: str) -> list[str]:
-    """Citable sentences of a snippet that shows the start of a page's prose, cut at an
-    unknown point: every sentence that ends inside the snippet (a line break, or a
-    terminator followed by whitespace) is whole; the text after the last such end may
-    have been cut and is not used."""
-    if _LEADING_ELLIPSIS.match(snippet):
-        return []  # not the start of the prose: its first sentence may be cut too
-    lines = snippet.split("\n")
+    """Citable sentences of a snippet that shows part of a page's prose, cut at unknown
+    points: a sentence counts only when the snippet shows both its start (the snippet's
+    start, a line break or an earlier sentence end) and its end (a line break, or a
+    terminator followed by whitespace). An ellipsis marks a cut; a first segment that does
+    not start like a sentence is taken to be cut; header-like lines are never used
+    (ruling A-05)."""
+    pieces = _ELLIPSIS.split(snippet)
     whole: list[str] = []
-    for index, line in enumerate(lines):
-        if index == 0 and _looks_like_header(line):
-            continue
-        if index < len(lines) - 1:
-            whole.extend(split_line(line))
-        else:
-            whole.extend(_ended_sentences(line))
+    for index, piece in enumerate(pieces):
+        lines = piece.split("\n")
+        for number, line in enumerate(lines):
+            if looks_like_header(line):
+                continue
+            sentences = _ended_sentences(line) if number == len(lines) - 1 else split_line(line)
+            if number == 0 and (index > 0 or not _starts_sentence(line)):
+                sentences = sentences[1:]  # its start was cut
+            whole.extend(sentences)
     return _citable(whole)
+
+
+def _starts_sentence(line: str) -> bool:
+    """False for text that starts with a plain lowercase word, as text cut mid-sentence
+    does (a sentence may start with a lowercase domain, which is not a plain word)."""
+    words = line.split(maxsplit=1)
+    return not words or not (words[0].isalpha() and words[0].islower())
 
 
 def _ended_sentences(line: str) -> list[str]:

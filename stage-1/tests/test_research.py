@@ -122,13 +122,20 @@ class FakeRouter:
                 return SimpleNamespace(documents=[SimpleNamespace(content=page["text"])])
         raise ExtractFailedError("nimble", "no page")
 
-    async def research(self, query, **kwargs):
+    async def submit_research(self, query, **kwargs):
         self.calls.append(("research", query))
         self._gate("research")
         structured = {c["field"]: c["value"] for c in self.claims}
         citations = [SimpleNamespace(field=f"$.{c['field']}", url=c["url"],
                                      snippet=c["excerpt"], extra={}) for c in self.claims]
-        return SimpleNamespace(structured=structured, citations=citations)
+        router = self
+
+        class Run:
+            async def aresult(self, timeout=None):
+                router.calls.append(("research-result", query))
+                router._gate("research-result")
+                return SimpleNamespace(structured=structured, citations=citations)
+        return Run()
 
 
 def run_engine(router, previous=None):
@@ -158,7 +165,7 @@ def test_all_fields_from_snippets_with_one_domain_search():
     domain_searches = [c for c in router.calls if c == ("search", "acme-robotics.test")]
     assert len(domain_searches) == 1
     assert not any(c[0] == "research" for c in router.calls)
-    assert spent == len(router.calls)  # every call answered: one unit each
+    assert spent == len([c for c in router.calls if c[0] in ("search", "extract")])
 
 
 def test_support_beyond_the_snippet_is_read_in_full():
@@ -204,3 +211,38 @@ def test_refresh_rereads_the_cited_urls():
     router = FakeRouter(pages)
     run_engine(router, previous)
     assert ("extract", "https://acme-robotics.test/hidden") in router.calls
+
+
+def test_refused_status_check_never_restarts_a_run():
+    pages = [_page("https://acme-robotics.test/p", "Acme Robotics makes arms.")]
+    claims = [{"field": "ceo", "value": "Dana Ruiz", "url": "https://r.test/x",
+               "excerpt": "Dana Ruiz is the CEO of Acme Robotics."}]
+    router = FakeRouter(pages, claims, refuse={"research-result": 2})
+    result, spent = run_engine(router)
+    assert result.fields["ceo"].value == "Dana Ruiz"
+    assert sum(1 for c in router.calls if c[0] == "research") == 1
+    research_units = spent - len([c for c in router.calls if c[0] in ("search", "extract")])
+    assert research_units == 25
+
+
+def test_one_refused_call_does_not_disable_its_method():
+    router = FakeRouter(FULL, refuse={"extract": 4})  # the first extract fails throughout
+    filler = "Acme Robotics builds arms. " * 20
+    router.pages = [_page("https://acme-robotics.test/a", filler + "\nAcme Robotics was founded in 2014."),
+                    _page("https://acme-robotics.test/b", filler + "\nAcme Robotics is headquartered in Lisbon.")]
+    result, _ = run_engine(router)
+    extracts = [c for c in router.calls if c[0] == "extract"]
+    assert len({u for _, u in extracts}) >= 2
+
+
+def test_claims_and_snippets_follow_the_cut_rules():
+    from dossier.research.evidence import normalise_claim
+    assert normalise_claim("headcount_range", "60-80") == "51-200"
+    assert normalise_claim("headcount_range", "150-250") is None
+    assert normalise_claim("funding_total", 12000000.0) == 12000000
+    evidence = Evidence(ACME)
+    assert not evidence.add_claim("founded_year", 2014, "https://x.test",
+                                  'Facts: {"founded_year": "Acme Robotics founded 2014"}')
+    assert snippet_sentences("... Acme Robotics was founded in 2014. More text here") == []
+    assert snippet_sentences("and so Acme Robotics was founded. Acme Robotics is based in Porto. x") == [
+        "Acme Robotics is based in Porto."]

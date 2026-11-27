@@ -28,9 +28,9 @@ from typing import Any
 from dossier.research import FIELD_NAMES, BuildJob, ResearchResult
 from dossier.research.evidence import Evidence
 from dossier.research.gateway import BUDGET_UNITS, EXTRACT_COST, SEARCH_COST, CallFailed
-from dossier.research.gateway import REFUSED_RETRIES, Gateway, Hit
+from dossier.research.gateway import Gateway, Hit
 from dossier.research.pages import full_text_sentences, snippet_sentences
-from dossier.research.support import STATEMENT_PHRASES, Company
+from dossier.research.support import STATEMENT_PHRASES, Company, collapse, supported_value
 
 log = logging.getLogger("dossier.research")
 
@@ -109,7 +109,7 @@ class _Build:
         self.hits: dict[str, Hit] = {}       # every URL a search returned, first hit kept
         self.ranking: dict[str, list[str]] = {}  # query -> result URLs, best first
         self.read: set[str] = set()          # URLs whose full text was asked for
-        self.texts: set[str] = set()         # URLs whose full text is held
+        self.texts: dict[str, list[str]] = {}  # URL -> sentences of its full text, when held
         self.queries: set[str] = set()
         self.started = time.monotonic()
 
@@ -157,9 +157,15 @@ class _Build:
         await asyncio.gather(search, self._read(self._cited(list(FIELD_NAMES))))
 
     def _cited(self, fields: list[str]) -> list[str]:
-        """The URLs the last ready build cited for these fields."""
-        return sorted({c.url for name in fields if name in self.job.previous
-                       for c in self.job.previous[name].citations})
+        """One URL per field that the last ready build cited for it, preferring URLs
+        cited for several fields, so a refresh re-reads as few pages as it can."""
+        cited = {name: [c.url for c in f.citations] for name, f in self.job.previous.items()}
+        shared: dict[str, int] = {}
+        for urls in cited.values():
+            for url in set(urls):
+                shared[url] = shared.get(url, 0) + 1
+        return sorted({min(cited[name], key=lambda u: (-shared[u], u))
+                       for name in fields if cited.get(name)})
 
     async def _domain_search(self) -> None:
         """The build's one successful search whose query is exactly the domain."""
@@ -175,8 +181,7 @@ class _Build:
         attempts = 3 if retry_lost else 1
         for _ in range(attempts):
             try:
-                hits = await self.gw.search(query, provider=provider,
-                                            retries=3 if retry_lost else REFUSED_RETRIES)
+                hits = await self.gw.search(query, provider=provider)
             except CallFailed as exc:
                 log.info("%s: %s", self.company.domain, exc)
                 if not exc.lost:
@@ -186,7 +191,7 @@ class _Build:
             self.ranking[query] = [h.url for h in hits]
             for hit in hits:
                 self.hits.setdefault(hit.url, hit)
-                self.evidence.add_sentences(hit.url, hit.provider, self._snippet(hit))
+                self.evidence.add_snippet(hit.url, hit.provider, self._snippet(hit))
             self._publish()
             return True
         return False
@@ -274,8 +279,11 @@ class _Build:
             self.read.discard(url)  # not read: a later step may try again
             return
         if text is not None:
-            self.texts.add(url)
-            self.evidence.add_sentences(url, "nimble", full_text_sentences(text))
+            sentences = full_text_sentences(text)
+            self.texts[url] = sentences
+            # The whole page replaces what its snippet suggested.
+            self.evidence.replace_page(url, "nimble", sentences)
+            self._publish()
 
     async def _research(self) -> None:
         query = (f"Company profile of {self.company.domain}: registered legal name, "
@@ -287,11 +295,20 @@ class _Build:
             log.info("%s: %s", self.company.domain, exc)
             return
         for claim in claims:
-            # A cited page this build holds in full was judged sentence by sentence (A-02).
-            if claim.url in self.texts:
+            if self._cut_from_unsupporting(claim):
                 continue
             self.evidence.add_claim(claim.field, claim.value, claim.url, claim.excerpt)
         self._publish()
+
+    def _cut_from_unsupporting(self, claim: Any) -> bool:
+        """Ruling A-02: a claim whose excerpt the held full page shows to be only part of
+        a sentence that does not support the claimed value."""
+        excerpt = collapse(claim.excerpt)
+        for sentence in self.texts.get(claim.url, []):
+            if excerpt != sentence and excerpt in sentence:
+                return supported_value(sentence, claim.field, self.company) != \
+                    supported_value(excerpt, claim.field, self.company)
+        return False
 
     async def _widen(self) -> None:
         """For fields still unsupported: search further (cheap), then read every page about
@@ -328,14 +345,17 @@ class _Build:
         return time.monotonic() - self.started > SLOW_AFTER_SECONDS
 
     async def _read_all_unread(self) -> None:
+        """Every unread page a search returned (each search named the company, so each is
+        evidence), the likeliest ones about the company first, as the budget allows."""
         budget = self.gw.budget
         room = (BUDGET_UNITS - budget.spent - budget.reserved) // EXTRACT_COST["nimble"]
-        await self._read([u for u in self._unread() if self._about_company(u)][:max(0, room)])
+        unread = sorted(self._unread(), key=lambda u: not self._about_company(u))
+        await self._read(unread[:max(0, room)])
 
     def _about_company(self, url: str) -> bool:
-        """A page worth reading for this company: a search naming its domain returned it
-        (the provider ranks the company's own pages first for such a search), or its
-        snippet names the company."""
+        """Whether a search naming the company's domain returned the page (the provider
+        ranks the company's own pages first for such a search), or its snippet names the
+        company."""
         if any(url in urls for query, urls in self.ranking.items()
                if self.company.domain in query.split()):
             return True

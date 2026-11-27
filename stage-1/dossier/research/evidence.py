@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from dossier.research import FIELD_NAMES, Citation, FieldValue, Finding
-from dossier.research.pages import MAX_EXCERPT
+from dossier.research.pages import MAX_EXCERPT, looks_like_header
 from dossier.research.support import (HEADCOUNT_RANGES, Company, amounts, collapse,
                                       headcount_range, numbers, supported_value)
 
@@ -26,6 +26,25 @@ class Evidence:
         # field -> value -> {(url, excerpt): provider}
         self._support: dict[str, dict[FieldValue, dict[tuple[str, str], str]]] = {
             name: {} for name in FIELD_NAMES}
+        self._from_snippet: set[tuple[str, str]] = set()
+
+    def replace_page(self, url: str, provider: str, sentences: list[str]) -> None:
+        """The page's full text is held: excerpts of this URL from a snippet that its
+        sentences do not confirm are dropped, and its sentences are added."""
+        whole = set(sentences)
+        for values in self._support.values():
+            for value in list(values):
+                excerpts = values[value]
+                for key in [k for k in excerpts if k[0] == url and k in self._from_snippet
+                            and k[1] not in whole]:
+                    del excerpts[key]
+                if not excerpts:
+                    del values[value]
+        self.add_sentences(url, provider, sentences)
+
+    def add_snippet(self, url: str, provider: str, sentences: list[str]) -> None:
+        self._from_snippet.update((url, s) for s in sentences)
+        self.add_sentences(url, provider, sentences)
 
     def add_sentences(self, url: str, provider: str, sentences: list[str]) -> None:
         for sentence in sentences:
@@ -37,7 +56,7 @@ class Evidence:
     def add_claim(self, name: str, claimed: Any, url: str, excerpt: str) -> bool:
         """Record a research claim if its excerpt supports the claimed value."""
         text = collapse(excerpt)
-        if not 0 < len(text) <= MAX_EXCERPT:
+        if not 0 < len(text) <= MAX_EXCERPT or looks_like_header(text):
             return False
         value = supported_value(text, name, self.company)
         if value is None or value != normalise_claim(name, claimed):
@@ -92,6 +111,8 @@ def normalise_claim(name: str, claimed: Any) -> FieldValue | None:
     """A research claim's value in the API's form, or None when it has none."""
     if isinstance(claimed, bool):
         return None
+    if isinstance(claimed, float) and claimed.is_integer():
+        claimed = int(claimed)
     if name in ("legal_name", "hq_city", "ceo"):
         return collapse(claimed) if isinstance(claimed, str) else None
     if isinstance(claimed, int):
@@ -103,6 +124,10 @@ def normalise_claim(name: str, claimed: Any) -> FieldValue | None:
     text = collapse(claimed)
     if name == "headcount_range" and text in _RANGE_LABELS:
         return text
+    if name == "headcount_range":  # a number, or a range lying within one bucket
+        buckets = {headcount_range(int(n.value)) for n in numbers(text)
+                   if n.is_integer and n.value >= 1}
+        return buckets.pop() if len(buckets) == 1 else None
     if name == "funding_total":
         found = {a.whole_dollars for a in amounts(text) if a.whole_dollars is not None}
         if len(found) == 1:
