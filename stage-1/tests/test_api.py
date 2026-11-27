@@ -35,12 +35,14 @@ class FakeEngine:
         self.gate.set()
         self.spend = 3
         self.calls: list[str] = []
+        self.previous: list[dict] = []
 
-    async def research(self, domain, record_spend):
-        self.calls.append(domain)
-        record_spend(self.spend)
+    async def research(self, job):
+        self.calls.append(job.domain)
+        self.previous.append(job.previous)
+        job.record_spend(self.spend)
         await self.gate.wait()
-        return self.results.get(domain, ResearchResult(succeeded=True))
+        return self.results.get(job.domain, ResearchResult(succeeded=True))
 
 
 class Api:
@@ -148,6 +150,7 @@ def test_failed_refresh_keeps_fields_and_spend_accumulates():
         r = await api.create(ACME, key="k9")
         assert r.status_code == 200 and r.json()["state"] == "failed"
         assert len(api.engine.calls) == 2
+        assert api.engine.previous == [{}, {"legal_name": LEGAL}]
     run(t)
 
 
@@ -393,3 +396,64 @@ def test_errors_and_auth_rules():
         r = await api.http.get("/dossiers/localhost")
         assert code(r) == "unauthenticated"
     run(t)
+
+
+def test_audit_fixes():
+    async def t(api):
+        h = api.auth()
+        # Encoded slashes stay inside the domain segment: 422, not an unknown route.
+        for path in ("/dossiers/https%3A%2F%2Facme.test", "/dossiers/a.test%2Fx"):
+            assert code(await api.http.get(path, headers=h)) == "validation_failed"
+            r = await api.http.post(path + "/refresh", headers=api.auth(key="r"))
+            assert code(r) == "validation_failed"
+        for path in ("/health/", "/dossiers/", "/dossiers/acme.test/", "/dossiers//refresh"):
+            r = await api.http.get(path, headers=h)
+            assert r.status_code == 404 and code(r) == "not_found", path
+        # A once-normalised domain survives export/import.
+        await api.create("www.www.acme.test")
+        await api.create("www.www.test", key="k2")
+        await api.settle()
+        exported = (await api.http.get("/_test/export")).json()
+        assert (await api.http.post("/_test/import", json=exported)).status_code == 204
+        assert (await api.get("www.www.test")).json()["domain"] == "www.test"
+        # NaN is not JSON.
+        r = await api.http.post("/dossiers", content='{"domain":"a.test","x":NaN}',
+                                headers=api.auth(key="k3"))
+        assert code(r) == "malformed_request"
+        # Key length in code points of the UTF-8 header.
+        hk = {**h, "Idempotency-Key": "é" * 200}
+        hk = [(k.encode(), v.encode("utf-8")) for k, v in hk.items()]
+        r = await api.http.post("/dossiers", json={"domain": "e.test"}, headers=hk)
+        assert r.status_code == 202
+        # Leading zeros do not make a value long.
+        r = await api.http.get("/dossiers?limit=0000000000000000001", headers=h)
+        assert r.status_code == 200 and len(r.json()["dossiers"]) == 1
+        # Reset: every 400 before any 422.
+        for body in ({"now": "bad", "users": "x"},
+                     {"now": NOW, "users": [FIXTURE["users"][0], FIXTURE["users"][0],
+                                            {"id": 5}]}):
+            assert code(await api.http.post("/_test/reset", json=body)) == "malformed_request"
+        assert (await api.get("www.www.acme.test")).status_code == 200
+    run(t)
+
+
+def test_build_deadline_backstop(monkeypatch):
+    import dossier.builds as builds
+    monkeypatch.setattr(builds, "BUILD_DEADLINE_SECONDS", 0.05)
+
+    class Hanging(FakeEngine):
+        async def research(self, job):
+            job.record_spend(4)
+            job.succeeded = True
+            job.fields["legal_name"] = LEGAL
+            await asyncio.Event().wait()
+
+    async def body():
+        api = Api(Hanging())
+        await api.reset()
+        await api.create(ACME)
+        await api.settle()
+        g = (await api.get(ACME)).json()
+        assert g["state"] == "ready" and g["spent_units"] == 4
+        assert g["fields"]["legal_name"]["value"] == "Acme Robotics, Inc."
+    asyncio.run(body())

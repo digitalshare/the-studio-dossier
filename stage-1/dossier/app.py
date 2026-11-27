@@ -77,14 +77,14 @@ def create_app(engine: ResearchEngine | None = None) -> Starlette:
         Route("/auth/login", auth.login, methods=["POST"]),
         Route("/dossiers", dossiers.list_dossiers, methods=["GET"]),
         Route("/dossiers", dossiers.create_dossier, methods=["POST"]),
-        Route("/dossiers/{domain}", dossiers.get_dossier, methods=["GET"]),
-        Route("/dossiers/{domain}/refresh", dossiers.refresh_dossier, methods=["POST"]),
+        Route("/dossiers/{rest:path}", dossiers.dossier_path, methods=["GET", "POST"]),
     ]
     app = Starlette(
         routes=routes,
         exception_handlers={ApiError: _api_error, HTTPException: _http_error},
         middleware=[Middleware(_Guard)],
     )
+    app.router.redirect_slashes = False  # "/health/" is an unknown route, not a redirect
     app.state.store = Store()
     app.state.engine = engine if engine is not None else default_engine()
     return app

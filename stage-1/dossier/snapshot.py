@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from dossier.clock import format_rfc3339, parse_rfc3339
-from dossier.domains import normalise_domain
+from dossier.domains import is_valid_host
 from dossier.errors import invalid
 from dossier.research import FIELD_NAMES, INTEGER_FIELDS, PROVIDERS, Citation, Finding
 from dossier.store import Dossier, State, StoredResponse, User
@@ -94,7 +94,7 @@ def _finding(name: str, raw: Any) -> Finding:
 def _dossier(raw: dict[str, Any]) -> Dossier:
     _check(_is_str(raw.get("id")) and 0 < len(raw["id"]) <= 64, "dossier id")
     domain = raw.get("domain")
-    _check(_is_str(domain) and normalise_domain(domain) == domain, "dossier domain")
+    _check(_is_str(domain) and is_valid_host(domain), "dossier domain")
     outcome = raw.get("outcome")
     _check(outcome is None or outcome in ("ready", "failed"), "dossier outcome")
     fields = raw.get("fields")

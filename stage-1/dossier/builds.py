@@ -1,8 +1,8 @@
 """Running builds (spec §8): one background task per build, at most one per dossier.
 
 A build asks the research engine for a result, charging each provider call to the dossier
-as it is made, and on completion replaces the dossier's fields (``ready``) or leaves them
-as they were (``failed``).
+once its cost is known, and on completion replaces the dossier's fields (``ready``) or
+leaves them as they were (``failed``).
 """
 from __future__ import annotations
 
@@ -10,10 +10,15 @@ import asyncio
 import logging
 from datetime import datetime
 
-from dossier.research import ResearchEngine, ResearchResult
+from dossier.research import BuildJob, ResearchEngine, ResearchResult
 from dossier.store import Dossier, RunningBuild, State
 
 log = logging.getLogger("dossier.builds")
+
+
+# A build always ends, ready or failed, within this many seconds of starting (spec §8:
+# 300 s). The engine manages its own, earlier, deadline; this is the backstop.
+BUILD_DEADLINE_SECONDS = 290.0
 
 
 def start_build(state: State, dossier: Dossier, at: datetime, engine: ResearchEngine) -> None:
@@ -30,13 +35,17 @@ async def _run(dossier: Dossier, run: RunningBuild, engine: ResearchEngine) -> N
     def record_spend(units: int) -> None:
         run.spent += units
 
+    job = BuildJob(domain=dossier.domain, previous=dict(dossier.fields), record_spend=record_spend)
     try:
-        result = await engine.research(dossier.domain, record_spend)
+        result = await asyncio.wait_for(engine.research(job), BUILD_DEADLINE_SECONDS)
+    except asyncio.TimeoutError:
+        log.error("build of %s overran its deadline", dossier.domain)
+        result = job.result()
     except asyncio.CancelledError:
         raise  # replaced by reset or import: its state is gone, change nothing
     except Exception:  # noqa: BLE001 - a build must always end ready or failed
         log.exception("build of %s raised", dossier.domain)
-        result = ResearchResult(succeeded=False)
+        result = job.result()
     _finish(dossier, run, result)
 
 

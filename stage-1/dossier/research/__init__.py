@@ -41,13 +41,25 @@ class ResearchResult:
     fields: dict[str, Finding] = field(default_factory=dict)
 
 
-# Called with the units of each provider call as the call is made (spec §9 costs).
-SpendRecorder = Callable[[int], None]
+@dataclass
+class BuildJob:
+    """One build's view for the engine: what to research, what the last ready build found,
+    and where the engine reports progress. The engine records each provider call's cost
+    once it is known (never a refund) and keeps ``succeeded`` and ``fields`` current, so a
+    build cut off by its deadline still ends with what it gathered."""
+    domain: str
+    previous: dict[str, Finding]  # the last ready build's fields (refresh), else empty
+    record_spend: Callable[[int], None]
+    succeeded: bool = False
+    fields: dict[str, Finding] = field(default_factory=dict)
+
+    def result(self) -> ResearchResult:
+        return ResearchResult(succeeded=self.succeeded, fields=dict(self.fields))
 
 
 class ResearchEngine(Protocol):
-    async def research(self, domain: str, record_spend: SpendRecorder) -> ResearchResult:
-        """Research the company at the normalised ``domain``."""
+    async def research(self, job: BuildJob) -> ResearchResult:
+        """Research the company at the normalised ``job.domain``."""
         ...
 
 
@@ -55,8 +67,8 @@ class UnavailableEngine:
     """Placeholder until the provider-backed engine lands: makes no provider call, so every
     build ends ``failed``."""
 
-    async def research(self, domain: str, record_spend: SpendRecorder) -> ResearchResult:
-        return ResearchResult(succeeded=False)
+    async def research(self, job: BuildJob) -> ResearchResult:
+        return job.result()
 
 
 def default_engine() -> ResearchEngine:

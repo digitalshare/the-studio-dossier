@@ -9,7 +9,7 @@ from starlette.responses import Response
 
 from dossier.clock import parse_rfc3339
 from dossier.errors import invalid, malformed
-from dossier.inputs import json_object, required_list, required_str
+from dossier.inputs import check_types, json_object, required_str
 from dossier.passwords import hash_password
 from dossier.responses import JsonResponse, no_content
 from dossier.snapshot import export_state, import_state
@@ -20,20 +20,27 @@ async def health(request: Request) -> Response:
     return JsonResponse({"status": "ok"})
 
 
+_USER_FIELDS = ("id", "email", "password", "display_name")
+
+
 async def reset(request: Request) -> Response:
     store: Store = request.app.state.store
     body = await json_object(request)
-    now = parse_rfc3339(required_str(body, "now"))
-    if now is None:
-        raise invalid("`now` must be an RFC 3339 timestamp with an explicit offset")
-    users = required_list(body, "users") if "users" in body else []
-
-    seen_emails: set[str] = set()
-    seen_ids: set[str] = set()
+    # Every type check (400) comes before any value check (422).
+    check_types(body, {"now": str, "users": list})
+    users = body.get("users", [])
     for entry in users:
         if not isinstance(entry, dict):
             raise malformed("each user must be an object")
-        for name in ("id", "email", "password", "display_name"):
+        check_types(entry, {name: str for name in _USER_FIELDS})
+
+    now = parse_rfc3339(required_str(body, "now"))
+    if now is None:
+        raise invalid("`now` must be an RFC 3339 timestamp with an explicit offset")
+    seen_emails: set[str] = set()
+    seen_ids: set[str] = set()
+    for entry in users:
+        for name in _USER_FIELDS:
             required_str(entry, name)
         if entry["email"] in seen_emails:
             raise invalid("two users share an email")

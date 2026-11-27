@@ -8,6 +8,7 @@ is no ``await``, so each write takes effect once however many arrive together.
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import unquote
 
 from starlette.requests import Request
 from starlette.responses import Response
@@ -65,12 +66,13 @@ def _context(request: Request) -> tuple[Store, State, ResearchEngine]:
 
 async def create_dossier(request: Request) -> Response:
     store, state, engine = _context(request)
-    received = store.clock.now()
-    user_id = authenticate(request, state)
+    authenticate(request, state)
     key = idempotency_key(request)
     body = await json_object(request)
-    # Reading the body awaited: a reset or import may have swapped the state meanwhile.
-    state = store.state
+    # Reading the body awaited: a reset, import or clock call may have happened meanwhile,
+    # so the request takes effect, and is timed, from here.
+    store, state, engine = _context(request)
+    received = store.clock.now()
     user_id = authenticate(request, state)
 
     identity = {"domain": body["domain"]} if "domain" in body else {}
@@ -89,7 +91,7 @@ async def create_dossier(request: Request) -> Response:
     return idempotency.remember(state, scope, identity, 202, _summary(dossier))
 
 
-async def refresh_dossier(request: Request) -> Response:
+async def refresh_dossier(request: Request, raw_domain: str) -> Response:
     store, state, engine = _context(request)
     received = store.clock.now()
     user_id = authenticate(request, state)
@@ -100,7 +102,7 @@ async def refresh_dossier(request: Request) -> Response:
     if original is not None:
         return original
 
-    dossier = state.dossiers.get(_domain_or_422(request.path_params["domain"]))
+    dossier = state.dossiers.get(_domain_or_422(raw_domain))
     if dossier is None:
         raise not_found("no dossier for this domain")
     if dossier.build is None:
@@ -108,10 +110,10 @@ async def refresh_dossier(request: Request) -> Response:
     return idempotency.remember(state, scope, None, 202, _summary(dossier))
 
 
-async def get_dossier(request: Request) -> Response:
+async def get_dossier(request: Request, raw_domain: str) -> Response:
     _, state, _ = _context(request)
     authenticate(request, state)
-    dossier = state.dossiers.get(_domain_or_422(request.path_params["domain"]))
+    dossier = state.dossiers.get(_domain_or_422(raw_domain))
     if dossier is None:
         raise not_found("no dossier for this domain")
     return JsonResponse(_detail(dossier))
@@ -138,3 +140,19 @@ async def list_dossiers(request: Request) -> Response:
               "researched_at": format_rfc3339(d.researched_at), "spent_units": d.spent_units}
              for d in page]
     return JsonResponse({"dossiers": items, "has_more": offset + limit < len(listed)})
+
+
+async def dossier_path(request: Request) -> Response:
+    """``GET /dossiers/{domain}`` and ``POST /dossiers/{domain}/refresh``, routed on the raw
+    path so that an encoded ``/`` stays inside the domain segment (and makes it invalid)
+    instead of adding a path segment."""
+    raw = request.scope.get("raw_path") or request.url.path.encode()
+    segments = raw.decode("latin-1").split("/")  # ["", "dossiers", domain, ...]
+    if len(segments) < 3 or segments[2] == "":
+        raise not_found("no such endpoint")
+    domain = unquote(segments[2])
+    if len(segments) == 3 and request.method == "GET":
+        return await get_dossier(request, domain)
+    if len(segments) == 4 and segments[3] == "refresh" and request.method == "POST":
+        return await refresh_dossier(request, domain)
+    raise not_found("no such endpoint")

@@ -20,11 +20,16 @@ _MISSING = object()
 _DIGITS = re.compile(r"[0-9]+")
 
 
+def _reject_constant(name: str) -> Any:
+    """NaN, Infinity and -Infinity are not JSON."""
+    raise ValueError(f"{name} is not valid JSON")
+
+
 async def json_object(request: Request) -> dict[str, Any]:
     """The request body as a JSON object."""
     raw = await request.body()
     try:
-        body = json.loads(raw.decode("utf-8"))
+        body = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise malformed() from None
     if not isinstance(body, dict):
@@ -46,10 +51,6 @@ def required_str(body: dict[str, Any], name: str) -> str:
     return _typed(body, name, str, "a string")
 
 
-def required_list(body: dict[str, Any], name: str) -> list[Any]:
-    return _typed(body, name, list, "an array")
-
-
 def check_types(body: dict[str, Any], kinds: dict[str, type]) -> None:
     """400 for any present field of the wrong JSON type, before any 422 is decided."""
     for name, kind in kinds.items():
@@ -68,20 +69,30 @@ def query_int(request: Request, name: str, default: int, low: int, high: int | N
     raw = values[0]  # a repeated parameter: the first one counts
     if not _DIGITS.fullmatch(raw):
         raise invalid(f"`{name}` must be written as decimal digits")
-    # Past 18 digits the exact value cannot matter (every range here is far smaller);
-    # clamping also avoids Python's limit on converting very long digit strings.
-    value = int(raw) if len(raw) <= 18 else 10**18
+    # Past 18 significant digits the exact value cannot matter (every range here is far
+    # smaller); clamping also avoids Python's limit on converting very long digit strings.
+    significant = raw.lstrip("0") or "0"
+    value = int(significant) if len(significant) <= 18 else 10**18
     if value < low or (high is not None and value > high):
         raise invalid(f"`{name}` is out of range")
     return value
 
 
+def _header_text(value: str) -> str:
+    """A header value as text: its bytes read as UTF-8 when they are, else as latin-1."""
+    raw = value.encode("latin-1")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return value
+
+
 def idempotency_key(request: Request) -> str:
     """The ``Idempotency-Key`` header (spec §7): present, non-empty, at most 255 characters."""
-    key = request.headers.get("idempotency-key", "")
+    key = _header_text(request.headers.get("idempotency-key", ""))
     if key == "":
         raise ApiError(400, "missing_idempotency_key", "Idempotency-Key header is required")
-    if len(key) > 255:
+    if len(key) > 255:  # code points
         raise invalid("Idempotency-Key must be 1 to 255 characters")
     return key
 
