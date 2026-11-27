@@ -41,7 +41,6 @@ MIN_CALL_SECONDS = 30.0    # no call starts with less than this left (ruling A-0
 RESEARCH_SECONDS = 240.0   # how long a research run is waited for (live runs take minutes)
 FAST_ANSWER = 1.0          # ruling R-04: while every answer arrives within this, the build
 FAST_CUTOFF = 8.8          # starts no call or attempt after this many seconds
-FIRST_LOOK_SECONDS = 0.5   # the first look at an accepted research run, even past the cut-off
 MAX_STATUS_RECHECKS = 30   # refused or unreadable status checks of one run before giving up
 # Provider requests in flight across all builds. Enough that 50 concurrent builds whose
 # calls take about a second never queue (spec §8, 10 s; §2, 50 requests in flight), and
@@ -264,21 +263,24 @@ class Gateway:
     async def _research_result(self, run: Any, what: str) -> Any:
         """The accepted run's answer. A refused or lost status check of a run still queued
         or running is asked again, a bounded number of times; a run that ended without an
-        answer (failed or cancelled) is not waited for. The first look is always taken (an
-        answer that came with the start costs nothing to read); later ones stop at the
-        fast-regime cut-off (R-04)."""
+        answer (failed or cancelled) is not waited for. A run that has not answered within
+        a second of being looked at is an answer slower than a second, so the build leaves
+        the fast regime (R-04) and the run is waited for under A-09; while the build is
+        fast, later looks stop at its cut-off."""
         give_up = time.monotonic() + min(RESEARCH_SECONDS, max(self.remaining() - 1, 1))
         for check in range(1 + MAX_STATUS_RECHECKS):
             left = give_up - time.monotonic()
             if self._fast:
-                left = min(left, max(FAST_CUTOFF - (time.monotonic() - self.started), 0))
-                if check == 0:
-                    left = max(left, FIRST_LOOK_SECONDS)
-            if left <= 0:
+                if check and time.monotonic() - self.started > FAST_CUTOFF:
+                    break
+                wait = min(left, FAST_ANSWER)
+            else:
+                wait = left
+            if wait <= 0:
                 break
             started = time.monotonic()
             try:
-                answer = await asyncio.wait_for(run.aresult(timeout=None), left)
+                answer = await asyncio.wait_for(run.aresult(timeout=None), wait)
                 self._timed(started)
                 return answer
             except ProviderError as exc:
@@ -289,7 +291,12 @@ class Gateway:
                 if ended or (status is not None and status != 429 and status < 500):
                     raise CallFailed(f"{what}: the run failed: {exc}") from exc
                 log.info("%s: status check answered %s; asking again", what, status)
-            except (asyncio.TimeoutError, WebRouterError) as exc:
+            except asyncio.TimeoutError as exc:
+                if wait < left:  # still queued or running after a second (ruling N1)
+                    self._fast = False
+                    continue
+                raise CallFailed(f"{what}: no result in time") from exc
+            except WebRouterError as exc:
                 raise CallFailed(f"{what}: no result in time") from exc
             await asyncio.sleep(RETRY_WAIT_SECONDS)
         raise CallFailed(f"{what}: no result in time")

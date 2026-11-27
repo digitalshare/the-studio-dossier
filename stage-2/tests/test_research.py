@@ -306,3 +306,32 @@ def test_fast_regime_stops_starting_calls_at_the_cutoff(monkeypatch):
     monkeypatch.setenv("NIMBLE_BASE_URL", "http://mock.test/nimble")
     result, spent = run_engine(router)
     assert router.calls == [] and spent == 0 and not result.succeeded
+
+
+def test_a_research_run_still_queued_is_waited_for(monkeypatch):
+    """Ruling N1: a run that has not answered within a second takes the build out of the
+    fast regime, so it is waited for rather than dropped at the 8.8 s cut-off."""
+    import dossier.research.gateway as gateway
+    monkeypatch.setattr(gateway, "FAST_CUTOFF", 1.5)
+    monkeypatch.setenv("NIMBLE_BASE_URL", "http://mock.test/nimble")
+    claims = [{"field": "founded_year", "value": 2008, "url": "https://r.test/x",
+               "excerpt": "Acme Robotics was founded in 2008."}]
+
+    class Queued(FakeRouter):
+        async def submit_research(self, query, **kwargs):
+            self.calls.append(("research", query))
+            ready_at = asyncio.get_running_loop().time() + 2.5
+            structured = {"founded_year": 2008}
+            citations = [SimpleNamespace(field="$.founded_year", url="https://r.test/x",
+                                         snippet=claims[0]["excerpt"], extra={})]
+
+            class Run:
+                async def aresult(self, timeout=None):
+                    while asyncio.get_running_loop().time() < ready_at:
+                        await asyncio.sleep(0.05)  # polls answer at once, the run is queued
+                    return SimpleNamespace(structured=structured, citations=citations)
+            return Run()
+
+    router = Queued([_page("https://acme-robotics.test/p", "Acme Robotics makes arms.")])
+    result, _ = run_engine(router)
+    assert result.fields["founded_year"].value == 2008
