@@ -161,3 +161,31 @@ A blind build cannot prove it has seen every page, since search never states a t
 - A sentence counts from a snippet or fast body only when it is complete there (A-02).
 - Citations are whole sentences of served prose, with no render. Values come only from search-returned pages, their extracts and supported research claims (A-01, A-03).
 - Correct unknown fields are not counted in the per-field figures. The denominator is known fields (69 per epoch).
+
+## Refresh floor under R-02: epoch-0 build, then an epoch-1 refresh
+
+The figures cover the refresh only. The epoch-0 build is costed above. R-02 fixes the opening spend: domain lite search (1) plus one extract for each URL the epoch-0 build cited. The floor assumes the epoch-0 build cited one sentence per known field and picked, with hindsight, the URL set that makes the refresh cheapest. Every extra cited URL adds 1.
+
+A, B and Bm mean what they mean above. For a company with a field unknown in epoch 1, B and Bm force research plus reading every searchable page; the cited URLs count among those reads. Bm cannot skip the R-02 extracts of cited URLs.
+
+| company | cited URLs (minimum) | A | B | Bm | fresh epoch-1 build, B / Bm | research on refresh (B) |
+|---|---|---|---|---|---|---|
+| ashgrove-solar | 3 | 4 | 43 | 31 | 43 / 29 | yes, unknown: funding_total |
+| brightwater-labs | 5 | 6 | 6 | 6 | 27 / 27 | no |
+| corvid-security | 4 | 5 | 5 | 5 | 27 / 27 | no |
+| ferncliff-foods | 3 | 4 | 48 | 32 | 47 / 30 | yes, unknown: hq_city |
+| halvorsen-robotics | 5 | 6 | 6 | 6 | 27 / 27 | no |
+| larkspur-health | 4 | 5 | 5 | 5 | 28 / 28 | no |
+| mosaic-freight | 4 | 5 | 5 | 5 | 2 / 2 | no |
+| ostrava-mobility | 4 | 5 | 5 | 5 | 3 / 3 | no |
+| pemberton-analytics | 4 | 5 | 5 | 5 | 27 / 27 | no |
+| quillmate | 4 | 5 | 45 | 32 | 44 / 30 | yes, unknown: ceo |
+| tidemark-energy | 5 | 6 | 6 | 6 | 2 / 2 | no |
+| windrush-bakery | 4 | 5 | 5 | 5 | 27 / 27 | no |
+| **total** (69 known fields) |  | **61** (0.88) | **184** (2.67) | **143** (2.07) | 304 / 259 | |
+
+- With the best URL choice, the re-read alone recovers every field the epoch-1 oracle says is known, in all 12 companies. This includes fields that were unknown in epoch 0. A build that cites other URLs may need further searches.
+- For the nine companies with all six fields known in epoch 1, the floor is 1 + the number of cited URLs (5 or 6) and no research. This is where R-02 saves most: an epoch-0 research citation costs 1 to re-read instead of 25.
+- Mosaic and tidemark cost more on refresh (5 and 6) than a lucky fresh build (2), and ostrava more too (5 against 3), because R-02 makes the extracts mandatory.
+- For ashgrove, ferncliff and quillmate an unknown field still forces research and the exhaustive read, so R-02 saves little or nothing in B.
+- **Compliance check on the sample:** for every URL an epoch-0 build could have cited, nothing in its epoch-1 extract supports a (field, value) outside the epoch-1 oracle. So R-02 cannot produce a wrong value here. That is partly because the sample's research claims are the same in both epochs. A corpus that drops a research claim but still serves its page by extract would expose the risk noted under R-02 in `stage-1.md`.
