@@ -47,7 +47,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | Variable | Default | Meaning |
 |---|---|---|
 | `DOSSIER_NAME_SEARCHES` | `1` | Last discovery step: searches by the company's name, when budget remains |
-| `DOSSIER_READ_UNPROMISING` | `1` | Last read step: also read returned pages whose snippet shows no field evidence (every evidence page, ruling B-07) |
+| `DOSSIER_READ_UNPROMISING` | `0` | `1`: also read returned pages that name the company but whose snippet shows no field evidence and that are not on its own host. Off by ruling R2-1 (a recorded departure from B-07) |
 | `DOSSIER_MAX_BLIND_READS` | `3` | Pages read per build that do not name the company (R-05 / B-07 on the Nimble-only route); negative reads them all |
 | `DOSSIER_TAVILY_FALLBACK` | `1` | Domain search via Tavily when Nimble refuses it (needs `TAVILY_API_KEY`) |
 | `DOSSIER_CALL_TIMEOUT` | `40` | Seconds per provider request (at least 30) |
@@ -149,11 +149,20 @@ is at the top of `dossier/research/engine.py`):
    budget remains, searches by the company's name and their pages.
 
 Candidates come only from a page's browser text (ruling B-03): Nimble's rendered extract,
-3 units a URL. Search snippets serve discovery and the reading order only. Reads go, while
-the budget lasts: pages the research cites, pages the last ready build's candidates came
-from (on a refresh, when this build finds them; ruling B-06), pages whose snippet already
-shows field evidence, pages on the company's own host, the other pages that name the
-company, then at most three that do not (ruling B-07).
+3 units a URL, asked for as markdown (Nimble serves markdown or HTML, no plain text) and
+reduced to the text a browser shows: link targets, images, emphasis and heading marks and
+escapes removed (`pages.visible_text`; plain text passes unchanged). Search snippets serve
+discovery and the reading order only. Reads go, while the budget lasts: pages the research
+cites, pages the last ready build's candidates came from (on a refresh, when this build
+finds them; ruling B-06), pages whose snippet already shows field evidence, pages on the
+company's own host, then at most three that do not name the company (ruling B-07). Pages
+that name the company but whose snippet shows no field evidence are skipped (ruling R2-1;
+`DOSSIER_READ_UNPROMISING=1` reads them last).
+
+The budget is held for what must come first: the research's 25 units are reserved at the
+start and kept through its retries; until it answers, 18 units (six renders) stay free for
+the pages it cites; the six searches aimed at each field reserve their units before the
+first reads.
 
 How support, cost and time are decided:
 
@@ -165,7 +174,8 @@ How support, cost and time are decided:
 - **Cost** (`gateway.py`): every call's units are reserved against the 80-unit budget
   before it starts, in-flight calls included, and recorded once known. SDK retries are off,
   so every attempt is priced: a 429/5xx refusal costs 0 and is retried after 1.1 s (up to
-  4 attempts; a 429 never takes a method down, ruling B-09); a timeout or lost connection
+  4 attempts, the units staying reserved meanwhile; a 429 never takes a method down,
+  ruling B-09); a timeout or lost connection
   costs its table price; an extract with no page is charged but is not a success (A-08). A
   research run is started once, charged 25 when accepted and never restarted.
 - **Throughput**: one Nimble SDK client is shared by every build, on its aiohttp transport

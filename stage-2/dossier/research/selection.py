@@ -4,9 +4,8 @@ whatever order they arrive in."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 
-from dossier.clock import parse_rfc3339
+from dossier.clock import rfc3339_instant
 from dossier.research import PROVIDERS, Candidate, FieldValue
 
 _AUTHORITY = {"own": 0, "filing": 0, "news": 1, "aggregator": 2, None: 2}
@@ -18,16 +17,12 @@ def same_value(value: FieldValue) -> FieldValue:
 
 
 def _rank_key(candidate: Candidate) -> tuple:
-    published = parse_rfc3339(candidate.published_at) if candidate.published_at else None
-    when: tuple = (1,) if published is None else (0, -_timestamp(published))
+    published = rfc3339_instant(candidate.published_at) if candidate.published_at else None
+    when: tuple = (1,) if published is None else (0, -published)
     value = same_value(candidate.value)
     value_key = (0, value, "") if isinstance(value, int) else (1, 0, value)
     provider = PROVIDERS.index(candidate.provider) if candidate.provider in PROVIDERS else 99
     return (_AUTHORITY.get(candidate.kind, 2), when, candidate.url, provider, value_key)
-
-
-def _timestamp(moment: datetime) -> float:
-    return moment.timestamp()
 
 
 def rank(candidates: tuple[Candidate, ...] | list[Candidate]) -> tuple[Candidate, ...]:

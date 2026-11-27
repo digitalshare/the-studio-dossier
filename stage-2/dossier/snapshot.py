@@ -19,6 +19,7 @@ from dossier.domains import is_valid_host
 from dossier.errors import invalid
 from dossier.research import FIELD_NAMES, INTEGER_FIELDS, KINDS, PROVIDERS, Candidate
 from dossier.research.selection import rank
+from dossier.research.support import HEADCOUNT_RANGES
 from dossier.store import Dossier, State, StoredResponse, User
 
 TRACK = "dossier"
@@ -80,11 +81,17 @@ def _list_of_objects(state: dict[str, Any], name: str) -> list[dict[str, Any]]:
     return items
 
 
+HEADCOUNT_LABELS = frozenset(label for _, _, label in HEADCOUNT_RANGES)
+
+
 def _value(name: str, value: Any) -> Any:
     if name in INTEGER_FIELDS:
         _check(_is_int(value), f"`{name}` must be an integer")
     else:
-        _check(_is_str(value) and value != "", f"`{name}` must be a non-empty string")
+        _check(_is_str(value) and value != "" and value == value.strip(),
+               f"`{name}` must be a non-empty string without surrounding whitespace")
+        if name == "headcount_range":
+            _check(value in HEADCOUNT_LABELS, "`headcount_range` must be one of the ranges")
     return value
 
 
@@ -143,9 +150,11 @@ def _dossier(raw: dict[str, Any]) -> Dossier:
         _check(when is not None, "researched_at")
     spent = raw.get("spent_units")
     _check(_is_int(spent) and spent >= 0, "spent_units")
+    parsed = {name: found for name, f in fields.items() if (found := _candidates(name, f))}
+    _check(when is not None or not parsed,
+           "a dossier with candidates needs researched_at (their retrieved_at)")
     return Dossier(id=raw["id"], domain=domain, outcome=outcome,
-                   fields={name: found for name, f in fields.items()
-                           if (found := _candidates(name, f))},
+                   fields=parsed,
                    researched_at=when, spent_completed=spent)
 
 

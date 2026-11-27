@@ -6,7 +6,8 @@ system time. Every timestamp the service records or returns is read from here.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 
 
 class Clock:
@@ -52,6 +53,22 @@ def parse_rfc3339(text: str) -> datetime | None:
         return datetime.fromisoformat(f"{date}T{time}{offset}")
     except ValueError:  # e.g. month 13 or offset hour 24
         return None
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_ONE_SECOND = timedelta(seconds=1)
+
+
+def rfc3339_instant(text: str) -> Fraction | None:
+    """The exact instant of an RFC 3339 date-time, in seconds since 1970 UTC, with every
+    fractional digit kept (``parse_rfc3339`` keeps six); None when ``text`` is not one."""
+    moment = parse_rfc3339(text)
+    if moment is None:
+        return None
+    whole = (moment.replace(microsecond=0) - _EPOCH) // _ONE_SECOND
+    fraction = re.search(r"\.([0-9]+)", text)
+    digits = fraction.group(1) if fraction else "0"
+    return Fraction(whole) + Fraction(int(digits), 10 ** len(digits))
 
 
 def format_rfc3339(when: datetime | None) -> str | None:

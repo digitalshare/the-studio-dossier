@@ -97,6 +97,27 @@ def all_sentences(text: str) -> list[str]:
     return [collapse(s) for s in split_prose(prose_of(text)) if collapse(s)]
 
 
+# Markdown syntax a browser does not show. Nimble serves a rendered page as markdown (or
+# HTML; it has no plain-text format), so the page's text as the browser shows it is the
+# markdown without its link targets, images, emphasis marks, heading marks and escapes.
+_MD_IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\n]*\)")
+_MD_LINK = re.compile(r"\[([^\]\n]+)\]\((?:[^()\s]+|\([^()\s]*\))*(?:\s+\"[^\"\n]*\")?\)")
+_MD_STRONG = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")
+_MD_EMPHASIS = re.compile(r"(?<![\w*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![\w*])")
+_MD_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+", re.MULTILINE)
+_MD_ESCAPE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|>])")
+
+
+def visible_text(markdown: str) -> str:
+    """The text a browser shows for a page served as markdown. Plain text passes unchanged."""
+    text = _MD_IMAGE.sub("", markdown)
+    text = _MD_LINK.sub(r"\1", text)
+    text = _MD_STRONG.sub(r"\2", text)
+    text = _MD_EMPHASIS.sub(r"\1", text)
+    text = _MD_HEADING.sub("", text)
+    return _MD_ESCAPE.sub(r"\1", text)
+
+
 def full_text_sentences(text: str) -> list[str]:
     """Citable sentences of a full page text (header stripped)."""
     return _citable(split_prose(prose_of(text)))

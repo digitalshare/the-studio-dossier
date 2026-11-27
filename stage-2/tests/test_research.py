@@ -311,3 +311,73 @@ def test_cancelling_a_build_stops_its_calls():
 
     before, after = asyncio.run(body())
     assert before == after
+
+
+# Budget held for the research and the pages it cites (supervisor F1), ruling R2-1
+
+class ManyPages(FakeRouter):
+    """Each distinct query returns the next ten searchable pages, so a build discovers
+    far more promising pages than its budget can read."""
+
+    def __init__(self, pages, claims=(), research_delay=0.0, **kwargs):
+        super().__init__(pages, claims, **kwargs)
+        self.answers: dict[str, list] = {}
+        self.research_delay = research_delay
+
+    async def search(self, query, **kwargs):
+        self.calls.append(("search", query))
+        self._gate("search")
+        if query not in self.answers:
+            start = 10 * len(self.answers)
+            searchable = [p for p in self.pages if p["searchable"]]
+            self.answers[query] = searchable[start:start + 10]
+        return SimpleNamespace(results=[
+            SimpleNamespace(url=p["url"], title="", content=prose_of(p["text"])[:300],
+                            description=None) for p in self.answers[query]])
+
+    async def submit_research(self, query, **kwargs):
+        await asyncio.sleep(self.research_delay)
+        return await super().submit_research(query, **kwargs)
+
+
+PROMISING = [_page(f"https://news{i}.test/acme-robotics", "Acme Robotics employs 120 people.",
+                   kind="news") for i in range(40)]
+CITED = [_page(f"https://register{i}.test/acme", f"Acme Robotics was founded in {2001 + i}.",
+               searchable=False, kind="filing") for i in range(5)]
+CITED_CLAIMS = [{"field": "founded_year", "value": 2001 + i, "url": p["url"], "excerpt": "x"}
+                for i, p in enumerate(CITED)]
+
+
+@pytest.mark.parametrize("refuse,delay", [(None, 0.0), ({"research": 1}, 0.0), (None, 3.0)],
+                         ids=["plain", "research-429", "research-slow"])
+def test_cited_pages_are_read_however_many_pages_look_promising(refuse, delay):
+    router = ManyPages(PROMISING + CITED, CITED_CLAIMS, research_delay=delay, refuse=refuse)
+    result, spent = run_engine(router)
+    assert spent <= 80
+    assert {u for _, u in calls(router, "render")} >= {p["url"] for p in CITED}
+    assert {c.value for c in result.fields["founded_year"]} == {2001 + i for i in range(5)}
+    aimed = [q for _, q in calls(router, "search") if "employees" in q or "CEO" in q
+             or "registered legal" in q]
+    assert len({q for q in aimed if q.startswith("acme-robotics.test ")}) >= 3
+
+
+def test_research_keeps_its_units_through_a_429():
+    router = ManyPages(PROMISING + CITED, CITED_CLAIMS, refuse={"research": 2})
+    result, spent = run_engine(router)
+    assert len(calls(router, "research")) == 3  # refused twice, then accepted
+    assert spent <= 80 and len(result.fields["founded_year"]) == 5
+
+
+def test_unpromising_pages_are_skipped_except_on_the_companys_own_host():
+    own = _page("https://acme-robotics.test/story", "Acme Robotics has raised $12M.")
+    foreign = _page("https://blog.test/acme-robotics", "Acme Robotics was founded in 2014.",
+                    kind="news")
+    # snippets show no field evidence: the static text differs from the browser text
+    own["static"], foreign["static"] = "Kind: own\n\nOur story.", "Kind: news\n\nA story."
+    router = FakeRouter([own, foreign])
+    run_engine(router)
+    rendered = {u for _, u in calls(router, "render")}
+    assert own["url"] in rendered and foreign["url"] not in rendered  # ruling R2-1
+    router = FakeRouter([own, foreign])
+    run_engine(router, settings=Settings(read_unpromising=True))
+    assert foreign["url"] in {u for _, u in calls(router, "render")}

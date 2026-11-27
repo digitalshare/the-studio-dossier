@@ -3,10 +3,15 @@ a stage-1 export."""
 from __future__ import annotations
 
 import asyncio
+import json
+import pathlib
+import random
+
+import pytest
 
 from dossier.research import Candidate, ResearchResult
 from dossier.research.evidence import Evidence
-from dossier.research.pages import page_meta
+from dossier.research.pages import page_meta, visible_text
 from dossier.research.selection import rank, view
 from dossier.research.support import Company
 
@@ -131,3 +136,77 @@ async def _with(test):
     api = Api()
     await api.reset(FIXTURE)
     await test(api)
+
+
+# The script supervisor's hand-written vectors (factory/ledger/selection-vectors.jsonl),
+# each fed in several shuffled orders
+
+SELECTION_VECTORS = (pathlib.Path(__file__).resolve().parents[2] / "factory" / "ledger"
+                     / "selection-vectors.jsonl")
+
+
+@pytest.mark.skipif(not SELECTION_VECTORS.exists(), reason="shared selection vectors not present")
+def test_selection_vectors_in_any_input_order():
+    failures = []
+    for line in SELECTION_VECTORS.read_text().splitlines():
+        row = json.loads(line)
+        given = [Candidate(c["value"], c["url"], f"excerpt {i}", c["provider"], c["kind"],
+                           c["published_at"]) for i, c in enumerate(row["candidates"])]
+        expected = row["expected"]
+        shuffler = random.Random(row["name"])
+        for _ in range(20):
+            order = list(range(len(given)))
+            shuffler.shuffle(order)
+            got = view([given[i] for i in order])
+            index = {id(c): i for i, c in enumerate(given)}
+            result = {
+                "order": [index[id(c)] for c in got.candidates],
+                "selected": index[id(got.candidates[0])] if got.candidates else None,
+                "status": got.status, "value": got.value,
+                "citations": [index[id(c)] for c in got.citations],
+            }
+            if result != expected:
+                failures.append((row["name"], result, expected))
+                break
+    assert failures == []
+
+
+def test_instants_keep_every_fractional_digit():
+    finer = cand("A", "https://z.test/1", published="2026-01-01T00:00:00.0000001Z")
+    coarser = cand("B", "https://a.test/1", published="2026-01-01T00:00:00Z")
+    assert view([coarser, finer]).value == "A"  # 100 ns later wins, not the URL
+
+
+def test_markdown_is_read_as_the_text_a_browser_shows():
+    text = ("Kind: news\n# About **Acme Robotics, Inc.**\n"
+            "Acme Robotics was founded by [Dana Ruiz](https://x.test/d \"bio\"). ![logo](a.png)\n"
+            "Acme Robotics employs 51\\-200 people\\. a_b_c and 2 * 3 * 4 stay.")
+    assert visible_text(text) == (
+        "Kind: news\nAbout Acme Robotics, Inc.\nAcme Robotics was founded by Dana Ruiz. \n"
+        "Acme Robotics employs 51-200 people. a_b_c and 2 * 3 * 4 stay.")
+    assert visible_text("Plain text stays as it is.\n") == "Plain text stays as it is.\n"
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["fields"]["hq_city"]["candidates"][0].update(value=" Lisbon"),
+    lambda d: d["fields"]["headcount_range"]["candidates"][0].update(value="50-60"),
+    lambda d: d.update(researched_at=None),
+], ids=["untrimmed", "headcount", "no-researched-at"])
+def test_import_refuses_values_the_api_could_not_show(change):
+    async def body():
+        api = Api()
+        await api.reset()
+        lisbon = Candidate("Lisbon", "https://acme-robotics.test/a", "Acme Robotics is "
+                           "headquartered in Lisbon.", "nimble", "own", None)
+        size = Candidate("51-200", "https://acme-robotics.test/a", "Acme Robotics employs "
+                         "120 people.", "nimble", "own", None)
+        api.engine.results[ACME] = ResearchResult(True, {"hq_city": (lisbon,),
+                                                         "headcount_range": (size,)})
+        await api.create(ACME)
+        await api.settle()
+        envelope = (await api.http.get("/_test/export")).json()
+        assert (await api.http.post("/_test/import", json=envelope)).status_code == 204
+        change(envelope["state"]["dossiers"][0])
+        r = await api.http.post("/_test/import", json=envelope)
+        assert r.status_code == 422, r.text
+    asyncio.run(body())

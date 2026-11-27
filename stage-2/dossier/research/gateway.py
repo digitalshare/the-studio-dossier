@@ -162,72 +162,95 @@ class Gateway:
 
     async def _attempt(self, cost: int, call: Callable[[], Awaitable[T]], what: str,
                        method: tuple[str, str], retries: int = REFUSED_RETRIES,
-                       success: bool = True) -> T | None:
+                       success: bool = True, reserved: bool = False) -> T | None:
         """Run ``call`` with its cost reserved; None for an extract with no page. With
         ``success`` False an answer does not yet make the build a success (a research run
-        that is only accepted)."""
-        if self._method_down(method):
-            raise CallFailed(f"{what}: {method[1]} refused throughout earlier")
-        server_errors = 0
-        last_status: int | None = None
-        for attempt in range(1 + retries):
-            if attempt:
-                if last_status == 429:
-                    await self._rate_limit_wait()
-                else:
-                    await asyncio.sleep(RETRY_WAIT_SECONDS)
-            if self.out_of_time() or not self.budget.reserve(cost):
-                raise CallFailed(f"{what}: no budget or time left")
-            sent = False
-            try:
-                async with self._slots:
-                    if self.out_of_time():  # the wait for a slot may have used the time
-                        self.budget.settle(cost, charged=False)
-                        raise CallFailed(f"{what}: no time left")
-                    sent = True
-                    started = time.monotonic()
-                    result = await asyncio.wait_for(
-                        call(), min(self._call_timeout + 5, self.remaining()))
-            except ExtractFailedError:
+        that is only accepted). With ``reserved`` the caller has reserved the cost already.
+
+        The cost stays reserved from the first attempt until the call is answered or
+        finally fails, through the waits before repeating a refused attempt: no other call
+        of the build can take those units meanwhile, so a refused call is repeated rather
+        than lost for want of budget."""
+        held = reserved
+
+        def release() -> None:
+            nonlocal held
+            if held:
+                self.budget.settle(cost, charged=False)
+                held = False
+
+        def charge() -> None:
+            nonlocal held
+            self.budget.settle(cost, charged=True)
+            held = False
+
+        try:
+            if self._method_down(method):
+                raise CallFailed(f"{what}: {method[1]} refused throughout earlier")
+            server_errors = 0
+            last_status: int | None = None
+            for attempt in range(1 + retries):
+                if attempt:
+                    if last_status == 429:
+                        await self._rate_limit_wait()
+                    else:
+                        await asyncio.sleep(RETRY_WAIT_SECONDS)
+                if self.out_of_time():
+                    raise CallFailed(f"{what}: no time left")
+                if not held:
+                    if not self.budget.reserve(cost):
+                        raise CallFailed(f"{what}: no budget left")
+                    held = True
+                sent = False
+                try:
+                    async with self._slots:
+                        if self.out_of_time():  # the wait for a slot may have used the time
+                            raise CallFailed(f"{what}: no time left")
+                        sent = True
+                        started = time.monotonic()
+                        result = await asyncio.wait_for(
+                            call(), min(self._call_timeout + 5, self.remaining()))
+                except ExtractFailedError:
+                    self._timed(started)
+                    self._answered.add(method)
+                    charge()
+                    return None  # answered with no page: charged, not a success
+                except ProviderError as exc:
+                    self._timed(started)
+                    status = exc.status_code
+                    if status is None or status < 400:  # no answer, or an unusable answer
+                        charge()
+                        raise CallFailed(f"{what}: {exc}", lost=status is None) from exc
+                    if status == 429 or status >= 500:  # refused, free: repeated, units held
+                        log.info("%s refused with %s (attempt %d)", what, status, attempt + 1)
+                        last_status = status
+                        server_errors += status >= 500
+                        continue
+                    raise CallFailed(f"{what}: {exc}") from exc
+                except WebRouterError as exc:  # refused inside WebRouter: no request was sent
+                    raise CallFailed(f"{what}: {exc}") from exc
+                except (asyncio.TimeoutError, OSError) as exc:
+                    self._fast = False
+                    charge()
+                    raise CallFailed(f"{what}: no answer", lost=True) from exc
+                except asyncio.CancelledError:
+                    if sent:
+                        charge()  # once sent, it costs (spec §9)
+                    raise
                 self._timed(started)
                 self._answered.add(method)
-                self.budget.settle(cost, charged=True)
-                return None  # answered with no page: charged, not a success
-            except ProviderError as exc:
-                self._timed(started)
-                status = exc.status_code
-                if status is None or status < 400:  # no answer, or an unusable answer
-                    self.budget.settle(cost, charged=True)
-                    raise CallFailed(f"{what}: {exc}", lost=status is None) from exc
-                self.budget.settle(cost, charged=False)  # refused with an error status
-                if status == 429 or status >= 500:
-                    log.info("%s refused with %s (attempt %d)", what, status, attempt + 1)
-                    last_status = status
-                    server_errors += status >= 500
-                    continue
-                raise CallFailed(f"{what}: {exc}") from exc
-            except WebRouterError as exc:  # refused inside WebRouter: no request was sent
-                self.budget.settle(cost, charged=False)
-                raise CallFailed(f"{what}: {exc}") from exc
-            except (asyncio.TimeoutError, OSError) as exc:
-                self._fast = False
-                self.budget.settle(cost, charged=True)
-                raise CallFailed(f"{what}: no answer", lost=True) from exc
-            except asyncio.CancelledError:
-                self.budget.settle(cost, charged=sent)  # once sent, it costs (spec §9)
-                raise
-            self._timed(started)
-            self._answered.add(method)
-            self.budget.settle(cost, charged=True)
-            if success:
-                self._job.succeeded = True
-            return result
-        if server_errors:  # a 429 never takes a method down (ruling B-09)
-            self._refused[method] = self._refused.get(method, 0) + 1
-        raise CallFailed(f"{what}: refused")
+                charge()
+                if success:
+                    self._job.succeeded = True
+                return result
+            if server_errors:  # a 429 never takes a method down (ruling B-09)
+                self._refused[method] = self._refused.get(method, 0) + 1
+            raise CallFailed(f"{what}: refused")
+        finally:
+            release()  # not charged: the units go back to the build
 
     async def search(self, query: str, provider: str = "nimble",
-                     retries: int = REFUSED_RETRIES) -> list[Hit]:
+                     retries: int = REFUSED_RETRIES, reserved: bool = False) -> list[Hit]:
         """A lite search (title, URL and snippet): the cheapest search of each provider."""
         def call() -> Awaitable[Any]:
             return self._router.search(query, provider=provider, search_depth="lite",
@@ -235,7 +258,7 @@ class Gateway:
 
         response = await self._attempt(SEARCH_COST[(provider, "lite")], call,
                                        f"search {query!r} via {provider}",
-                                       (provider, "search"), retries)
+                                       (provider, "search"), retries, reserved=reserved)
         return [Hit(url=r.url, title=r.title or "", snippet=r.content or r.description or "",
                     provider=provider)
                 for r in (response.results if response is not None else [])]
@@ -247,8 +270,10 @@ class Gateway:
         options = {"render": True} if render else None
 
         def call() -> Awaitable[Any]:
-            return self._router.extract(url, provider="nimble", provider_options=options,
-                                        data_apis=False)
+            # Markdown, asked for by name: Nimble serves no plain text, and markdown is
+            # closer to what a browser shows than HTML (pages.visible_text strips the rest).
+            return self._router.extract(url, provider="nimble", format="markdown",
+                                        provider_options=options, data_apis=False)
 
         cost = RENDER_COST if render else EXTRACT_COST["nimble"]
         response = await self._attempt(cost, call, f"extract {url}", ("nimble", "extract"))
@@ -258,7 +283,8 @@ class Gateway:
             return document.content or ""
         return None
 
-    async def research(self, query: str, fields: tuple[str, ...]) -> list[str]:
+    async def research(self, query: str, fields: tuple[str, ...],
+                       reserved: bool = False) -> list[str]:
         """One research run: started once (25 units once accepted, never restarted), then
         waited for; a refused or lost status check is simply asked again. The URLs its
         claims for these fields cite, in order: each is evidence to be read (stage 2)."""
@@ -271,7 +297,7 @@ class Gateway:
             return self._router.submit_research(query, provider="nimble", output_schema=schema)
 
         run = await self._attempt(RESEARCH_COST, submit, what, ("nimble", "research"),
-                                  success=False)
+                                  success=False, reserved=reserved)
         response = await self._research_result(run, what)
         self._job.succeeded = True
         urls: list[str] = []
