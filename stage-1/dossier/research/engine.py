@@ -101,8 +101,7 @@ class Settings:
 
 
 SNIPPET_LENGTH = 300  # a lite snippet shows at most this much prose
-SLOW_AFTER_SECONDS = 3.0  # a build this far in before widening has slow providers
-SLOW_ANSWER = 0.5         # an answer slower than this means slow providers
+SLOW_ANSWER = 0.5  # a build whose calls take longer than this (median) has slow providers
 FAST_ANSWER_SECONDS = 0.5  # a search answered this quickly comes from a fast provider
 READ_RESERVE_UNITS = 10  # a slow build's phrase searches leave this much for reading
                          # the pages they return
@@ -138,24 +137,12 @@ class _Build:
 
     async def run(self) -> None:
         await self._first_reads()
-        research = None
-        if self.evidence.missing() and self.gw.slowest_answer > SLOW_ANSWER:
-            # Slow providers: the research run, nearly always needed once a field is still
-            # missing here, starts now, beside the cheap steps, so the build fits its time.
-            research = asyncio.ensure_future(self._research())
-        try:
-            if self.settings.field_searches and self.evidence.missing():
-                await self._field_searches(self.evidence.missing())
-            if self.evidence.missing():
-                await self._read(self._best_unread(self.evidence.missing()))
-            if research is not None:
-                await research
-            elif self.evidence.missing():
-                await self._research()
-        finally:
-            if research is not None and not research.done():
-                research.cancel()
-                await asyncio.gather(research, return_exceptions=True)
+        if self.settings.field_searches and self.evidence.missing():
+            await self._field_searches(self.evidence.missing())
+        if self.evidence.missing():
+            await self._read(self._best_unread(self.evidence.missing()))
+        if self.evidence.missing():  # ruling R-06: only after the cheap steps, in every regime
+            await self._research()
         await self._widen()
 
     async def _first_reads(self) -> None:
@@ -363,24 +350,30 @@ class _Build:
         if self._started_slow():
             # Slow providers: the widening searches run in at most two steps, each beside a
             # read of the pages already held (which reserves its units first, and the
-            # searches leave some for reading their own results). First the by-domain and
-            # by-name searches and the first MIN_DRY_ANSWERS phrases per field; the other
-            # phrases only if that turned up new pages naming the company. Then the blind
-            # reads.
+            # searches leave some for reading their own results). Step one: the first
+            # MIN_DRY_ANSWERS phrases of every missing field (placed first), then the
+            # by-domain and by-name searches. Step two, field by field: phrases to make up
+            # MIN_DRY_ANSWERS answered ones, and the rest of a field's phrases if its
+            # searches turned up new pages naming the company. Then the blind reads.
             if missing():
                 before = set(self._unread_counted())
+                fields = missing()
+                # Every field's first phrases are owed whatever the read reserve.
                 await asyncio.gather(
                     self._read_signalled(),
-                    self._searches([q for f in missing() for q in
-                                    [*self._widening_queries(0, f), *self._widening_queries(1, f),
-                                     *self._widening_queries(2, f)[:MIN_DRY_ANSWERS]]],
+                    self._searches([q for f in fields
+                                    for q in self._widening_queries(2, f)[:MIN_DRY_ANSWERS]]),
+                    self._searches([q for f in fields for r in (0, 1)
+                                    for q in self._widening_queries(r, f)],
                                    keep=READ_RESERVE_UNITS))
-                if missing() and set(self._unread_counted()) - before:
-                    await asyncio.gather(
-                        self._read_signalled(),
-                        self._searches([q for f in missing()
-                                        for q in self._widening_queries(2, f)[MIN_DRY_ANSWERS:]],
-                                       keep=READ_RESERVE_UNITS))
+                owed, extra = [], []
+                for f in missing():
+                    due = self._phrases_still_due(f, before)
+                    owed += [q for q in due if q in self._owed_phrases(f)]
+                    extra += [q for q in due if q not in self._owed_phrases(f)]
+                if missing() and (owed or extra):
+                    await asyncio.gather(self._read_signalled(), self._searches(owed),
+                                         self._searches(extra, keep=READ_RESERVE_UNITS))
             if missing():
                 await self._read_signalled(blind=True)
             return
@@ -396,6 +389,24 @@ class _Build:
             await self._searches([q for f in missing() for q in self._widening_queries(2, f)])
         if missing():
             await self._read_signalled(blind=True)
+
+    def _phrases_still_due(self, field: str, before: set[str]) -> list[str]:
+        """A slow build's second step for one field: its phrase queries not yet answered,
+        all of them if its answered phrase searches returned new pages naming the company,
+        else only enough to reach MIN_DRY_ANSWERS answered ones."""
+        phrases = self._widening_queries(2, field)
+        answered = [q for q in phrases if q in self.queries]
+        pending = [q for q in phrases if q not in self.queries]
+        returned = {u for q in answered for u in self.ranking.get(q, [])}
+        if returned & (set(self._unread_counted()) - before):
+            return pending
+        return pending[:max(0, MIN_DRY_ANSWERS - len(answered))]
+
+    def _owed_phrases(self, field: str) -> list[str]:
+        """The phrase queries that would bring the field to MIN_DRY_ANSWERS answered ones."""
+        pending = [q for q in self._widening_queries(2, field) if q not in self.queries]
+        answered = sum(1 for q in self._widening_queries(2, field) if q in self.queries)
+        return pending[:max(0, MIN_DRY_ANSWERS - answered)]
 
     async def _phrase_searches(self, field: str) -> None:
         """The field's phrase-by-phrase searches, one at a time, stopping for this field
@@ -418,7 +429,9 @@ class _Build:
                 return
 
     def _started_slow(self) -> bool:
-        return time.monotonic() - self.started > SLOW_AFTER_SECONDS
+        """Slow providers: this build's provider calls answer slowly (by their median, so
+        a busy service or one retry does not change the strategy)."""
+        return self.gw.median_answer() > SLOW_ANSWER
 
     async def _read_signalled(self, blind: bool = False) -> None:
         """Read every unread page that names the company (R-05), as the budget allows; with

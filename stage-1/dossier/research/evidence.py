@@ -118,7 +118,10 @@ class Evidence:
         return result
 
     def _own(self, url: str) -> bool:
-        host = (urlsplit(url).hostname or "").lower()
+        try:
+            host = (urlsplit(url).hostname or "").lower()
+        except ValueError:  # a malformed URL is not the company's own page
+            return False
         return host == self.company.domain or host.endswith("." + self.company.domain)
 
 

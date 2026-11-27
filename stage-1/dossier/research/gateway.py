@@ -120,7 +120,7 @@ class Gateway:
         self._fast = not live
         self._refused: dict[tuple[str, str], int] = {}  # method -> calls refused throughout
         self._answered: set[tuple[str, str]] = set()     # methods with an answered call
-        self.slowest_answer = 0.0                         # seconds, of any answer so far
+        self._answer_times: list[float] = []             # seconds each answer took
 
     def remaining(self) -> float:
         return self._deadline - time.monotonic()
@@ -137,9 +137,14 @@ class Gateway:
             return True
         return self._fast and time.monotonic() - self.started > FAST_CUTOFF
 
+    def median_answer(self) -> float:
+        """The median time this build's provider calls took to answer (0 before any)."""
+        times = sorted(self._answer_times)
+        return times[len(times) // 2] if times else 0.0
+
     def _timed(self, started: float) -> None:
         took = time.monotonic() - started
-        self.slowest_answer = max(self.slowest_answer, took)
+        self._answer_times.append(took)
         if took > FAST_ANSWER:
             self._fast = False
 
