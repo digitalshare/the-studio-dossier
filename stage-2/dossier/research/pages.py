@@ -1,0 +1,110 @@
+"""Page texts as providers serve them: header and prose (spec §4 Pages), and which of
+their sentences are whole enough to cite.
+
+A full text (an extract, a deep search result) is split into header and prose. A
+truncated text (a lite snippet: the start of the prose) may have been cut, so only the
+sentences it shows ending inside it are candidates (ruling A-02).
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from dossier.research.support import collapse, split_line, split_prose
+
+# Header names this service knows; a leading line naming one is never cited, even in a
+# text served without its header (ruling A-05).
+KNOWN_HEADERS = ("Kind", "Published", "Effective", "Registrant", "Canonical",
+                 "First-Published-By", "Facts")
+MAX_EXCERPT = 500
+
+
+def _is_capitalised_word(word: str) -> bool:
+    return len(word) >= 2 and word[0].isupper() and all(c.islower() for c in word[1:])
+
+
+def is_header_line(line: str) -> bool:
+    """``Name: value``, the name a capitalised word or several joined by ``-``."""
+    name, colon, _ = line.partition(":")
+    return bool(colon) and all(_is_capitalised_word(part) for part in name.split("-"))
+
+
+def prose_of(text: str) -> str:
+    """The prose of a full page text: everything after the header, which runs from a
+    leading header line to the first empty line. A text whose first line is not a header
+    line has no header."""
+    lines = text.splitlines()
+    if not lines or not is_header_line(lines[0]):
+        return text
+    for index, line in enumerate(lines):
+        if not line.strip():
+            return "\n".join(lines[index + 1:])
+    return ""  # header only
+
+
+def looks_like_header(line: str) -> bool:
+    name, colon, value = line.partition(":")
+    if colon and name.strip() in KNOWN_HEADERS:
+        return True
+    stripped = value.strip()
+    if stripped.startswith("{"):
+        try:
+            return isinstance(json.loads(stripped), dict)
+        except ValueError:
+            return False
+    return False
+
+
+def _citable(sentences: list[str]) -> list[str]:
+    return [collapse(s) for s in sentences if 0 < len(collapse(s)) <= MAX_EXCERPT]
+
+
+def all_sentences(text: str) -> list[str]:
+    """Every sentence of a full page text's prose, whitespace collapsed, whatever its length."""
+    return [collapse(s) for s in split_prose(prose_of(text)) if collapse(s)]
+
+
+def full_text_sentences(text: str) -> list[str]:
+    """Citable sentences of a full page text (header stripped)."""
+    return _citable(split_prose(prose_of(text)))
+
+
+_ELLIPSIS = re.compile(r"\.\.\.|…")
+
+
+def snippet_sentences(snippet: str) -> list[str]:
+    """Citable sentences of a snippet that shows part of a page's prose, cut at unknown
+    points: a sentence counts only when the snippet shows both its start (the snippet's
+    start, a line break or an earlier sentence end) and its end (a line break, or a
+    terminator followed by whitespace). An ellipsis marks a cut; a first segment that does
+    not start like a sentence is taken to be cut; header-like lines are never used
+    (ruling A-05)."""
+    pieces = _ELLIPSIS.split(snippet)
+    whole: list[str] = []
+    for index, piece in enumerate(pieces):
+        lines = piece.split("\n")
+        for number, line in enumerate(lines):
+            if looks_like_header(line):
+                continue
+            sentences = _ended_sentences(line) if number == len(lines) - 1 else split_line(line)
+            if number == 0 and (index > 0 or not _starts_sentence(line)):
+                sentences = sentences[1:]  # its start was cut
+            whole.extend(sentences)
+    return _citable(whole)
+
+
+def _starts_sentence(line: str) -> bool:
+    """False for text that starts with a plain lowercase word, as text cut mid-sentence
+    does (a sentence may start with a lowercase domain, which is not a plain word)."""
+    words = line.split(maxsplit=1)
+    return not words or not (words[0].isalpha() and words[0].islower())
+
+
+def _ended_sentences(line: str) -> list[str]:
+    """The sentences of a possibly cut line, without the last one unless the line visibly
+    ends in a sentence break (a terminator followed by whitespace)."""
+    sentences = split_line(line)
+    if not sentences:
+        return []
+    trailing_break = line != line.rstrip() and split_line(line.rstrip() + " x")[-1] == "x"
+    return sentences if trailing_break else sentences[:-1]

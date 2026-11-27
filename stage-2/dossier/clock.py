@@ -1,0 +1,61 @@
+"""The service clock (spec §3.4).
+
+Only reset and ``POST /_test/clock`` move it. Before the first reset it follows the
+system time. Every timestamp the service records or returns is read from here.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+
+
+class Clock:
+    def __init__(self) -> None:
+        self._set: datetime | None = None  # None: follow system time
+
+    def now(self) -> datetime:
+        if self._set is None:
+            return datetime.now(timezone.utc)
+        return self._set
+
+    def set(self, when: datetime) -> None:
+        """Set the clock unconditionally (reset)."""
+        self._set = when
+
+    def advance_to(self, when: datetime) -> bool:
+        """Move the clock forward to ``when``; False (and no change) if it is earlier."""
+        if when < self.now():
+            return False
+        self._set = when
+        return True
+
+
+_RFC3339 = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?"
+    r"(?:[Zz]|[+-][0-9]{2}:[0-9]{2})")
+
+
+def parse_rfc3339(text: str) -> datetime | None:
+    """An RFC 3339 date-time with an explicit offset
+    (``YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)``), or None when ``text`` is not one."""
+    if not _RFC3339.fullmatch(text):
+        return None
+    normalised = text.upper()
+    if normalised.endswith("Z"):
+        normalised = normalised[:-1] + "+00:00"
+    date, _, rest = normalised.partition("T")
+    time, offset = rest[:-6], rest[-6:]
+    if "." in time:  # fromisoformat takes at most 6 fractional digits
+        whole, frac = time.split(".")
+        time = f"{whole}.{(frac + '000000')[:6]}"
+    try:
+        return datetime.fromisoformat(f"{date}T{time}{offset}")
+    except ValueError:  # e.g. month 13 or offset hour 24
+        return None
+
+
+def format_rfc3339(when: datetime | None) -> str | None:
+    """RFC 3339 with an explicit offset, e.g. ``2026-03-01T09:00:00+00:00``."""
+    if when is None:
+        return None
+    return when.isoformat()

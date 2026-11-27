@@ -1,0 +1,295 @@
+"""Every provider call, made through WebRouter, priced, budgeted and retried in one place.
+
+- Cost (spec §9) is reserved against the build's 80-unit budget before a call starts,
+  in-flight calls included, and recorded only once known: a call the provider refuses
+  with an error status costs nothing; an answered call, a call that timed out or lost its
+  connection, and an extract answered with no page cost the table price.
+- The SDK's own retries are off, so every attempt is seen and priced here. A refused call
+  (429 or 5xx) is tried again after more than a second, a few times.
+- A call that the provider answered without an error marks the build as having
+  succeeded (ruling A-08).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, TypeVar
+
+from web_router import ExtractFailedError, ProviderError, WebRouterError
+
+from dossier.research import BuildJob
+
+log = logging.getLogger("dossier.research")
+
+T = TypeVar("T")
+
+SEARCH_COST = {("nimble", "lite"): 1, ("nimble", "fast"): 5, ("nimble", "deep"): 15,
+               ("tavily", "lite"): 8, ("tavily", "fast"): 16, ("tavily", "deep"): 16}
+EXTRACT_COST = {"nimble": 1, "tavily": 2}
+RESEARCH_COST = 25
+BUDGET_UNITS = 80
+
+REFUSED_RETRIES = 3        # further attempts after a 429/5xx refusal: a call refused
+                           # three times in a row is answered on its next attempt
+RETRY_WAIT_SECONDS = 1.1   # a repeat within 1 s of a 429 is refused again
+METHOD_DOWN_AFTER = 2      # distinct calls of one method refused on every attempt before
+                           # the method is not tried again in this build
+MIN_CALL_SECONDS = 30.0    # no call starts with less than this left (ruling A-09)
+RESEARCH_SECONDS = 240.0   # how long a research run is waited for (live runs take minutes)
+FAST_ANSWER = 1.0          # ruling R-04: while every answer arrives within this, the build
+FAST_CUTOFF = 8.8          # starts no call or attempt after this many seconds
+FIRST_LOOK_SECONDS = 0.5   # the first look at an accepted research run, even past the cut-off
+MAX_STATUS_RECHECKS = 30   # refused or unreadable status checks of one run before giving up
+# Provider requests in flight across all builds. Enough that 50 concurrent builds whose
+# calls take about a second never queue (spec §8, 10 s; §2, 50 requests in flight), and
+# below the shared client's connection pool, so no request waits in the pool, where a pool
+# timeout would look like a lost call.
+PROVIDER_SLOTS = 256
+
+
+class CallFailed(Exception):
+    """The call produced no answer: refused, unanswered, out of budget or out of time.
+    ``lost`` is True when no answer arrived (timeout, connection), so trying the same call
+    again may succeed."""
+
+    def __init__(self, message: str, lost: bool = False) -> None:
+        super().__init__(message)
+        self.lost = lost
+
+
+@dataclass(frozen=True)
+class Hit:
+    """One lite search result: its URL, title and the snippet served for it."""
+    url: str
+    title: str
+    snippet: str
+    provider: str
+
+
+@dataclass(frozen=True)
+class Claim:
+    """One research claim: a field's claimed value and an excerpt cited for it."""
+    field: str
+    value: Any
+    url: str
+    excerpt: str
+
+
+class Budget:
+    def __init__(self, job: BuildJob, units: int = BUDGET_UNITS) -> None:
+        self._job = job
+        self._units = units
+        self.reserved = 0
+        self.spent = 0
+
+    def reserve(self, cost: int) -> bool:
+        if self.spent + self.reserved + cost > self._units:
+            return False
+        self.reserved += cost
+        return True
+
+    def settle(self, cost: int, charged: bool) -> None:
+        self.reserved -= cost
+        if charged:
+            self.spent += cost
+            self._job.record_spend(cost)
+
+    def can_afford(self, cost: int) -> bool:
+        return self.spent + self.reserved + cost <= self._units
+
+
+class Gateway:
+    """The provider calls of one build."""
+
+    def __init__(self, router: Any, job: BuildJob, deadline: float, call_timeout: float,
+                 tavily: bool, live: bool, slots: asyncio.Semaphore) -> None:
+        self._router = router
+        self._slots = slots  # shared by every build: provider requests in flight
+        self._job = job
+        self.budget = Budget(job)
+        self._deadline = deadline
+        self._call_timeout = call_timeout
+        self.tavily = tavily
+        self.started = time.monotonic()
+        # Ruling R-04: against non-live endpoints that have answered every call within a
+        # second, the build stops starting calls at FAST_CUTOFF (spec §8's 10 s bound);
+        # otherwise ruling A-09's slow-provider timing applies.
+        self._fast = not live
+        self._refused: dict[tuple[str, str], int] = {}  # method -> calls refused throughout
+        self._answered: set[tuple[str, str]] = set()     # methods with an answered call
+        self._answer_times: list[float] = []             # seconds each answer took
+
+    def remaining(self) -> float:
+        return self._deadline - time.monotonic()
+
+    def _method_down(self, method: tuple[str, str]) -> bool:
+        """A method none of whose calls was ever answered, and whose calls were refused
+        throughout at least ``METHOD_DOWN_AFTER`` times."""
+        return method not in self._answered and self._refused.get(method, 0) >= METHOD_DOWN_AFTER
+
+    def out_of_time(self) -> bool:
+        """No new call or attempt may start: too close to the engine's end (A-09), or past
+        the fast-regime cut-off (R-04)."""
+        if self.remaining() < MIN_CALL_SECONDS:
+            return True
+        return self._fast and time.monotonic() - self.started > FAST_CUTOFF
+
+    def median_answer(self) -> float:
+        """The median time this build's provider calls took to answer (0 before any)."""
+        times = sorted(self._answer_times)
+        return times[len(times) // 2] if times else 0.0
+
+    def _timed(self, started: float) -> None:
+        took = time.monotonic() - started
+        self._answer_times.append(took)
+        if took > FAST_ANSWER:
+            self._fast = False
+
+    async def _attempt(self, cost: int, call: Callable[[], Awaitable[T]], what: str,
+                       method: tuple[str, str], retries: int = REFUSED_RETRIES,
+                       success: bool = True) -> T | None:
+        """Run ``call`` with its cost reserved; None for an extract with no page. With
+        ``success`` False an answer does not yet make the build a success (a research run
+        that is only accepted)."""
+        if self._method_down(method):
+            raise CallFailed(f"{what}: {method[1]} refused throughout earlier")
+        for attempt in range(1 + retries):
+            if attempt:
+                await asyncio.sleep(RETRY_WAIT_SECONDS)
+            if self.out_of_time() or not self.budget.reserve(cost):
+                raise CallFailed(f"{what}: no budget or time left")
+            sent = False
+            try:
+                async with self._slots:
+                    if self.out_of_time():  # the wait for a slot may have used the time
+                        self.budget.settle(cost, charged=False)
+                        raise CallFailed(f"{what}: no time left")
+                    sent = True
+                    started = time.monotonic()
+                    result = await asyncio.wait_for(
+                        call(), min(self._call_timeout + 5, self.remaining()))
+            except ExtractFailedError:
+                self._timed(started)
+                self._answered.add(method)
+                self.budget.settle(cost, charged=True)
+                return None  # answered with no page: charged, not a success
+            except ProviderError as exc:
+                self._timed(started)
+                status = exc.status_code
+                if status is None or status < 400:  # no answer, or an unusable answer
+                    self.budget.settle(cost, charged=True)
+                    raise CallFailed(f"{what}: {exc}", lost=status is None) from exc
+                self.budget.settle(cost, charged=False)  # refused with an error status
+                if status == 429 or status >= 500:
+                    log.info("%s refused with %s (attempt %d)", what, status, attempt + 1)
+                    continue
+                raise CallFailed(f"{what}: {exc}") from exc
+            except WebRouterError as exc:  # refused inside WebRouter: no request was sent
+                self.budget.settle(cost, charged=False)
+                raise CallFailed(f"{what}: {exc}") from exc
+            except (asyncio.TimeoutError, OSError) as exc:
+                self._fast = False
+                self.budget.settle(cost, charged=True)
+                raise CallFailed(f"{what}: no answer", lost=True) from exc
+            except asyncio.CancelledError:
+                self.budget.settle(cost, charged=sent)  # once sent, it costs (spec §9)
+                raise
+            self._timed(started)
+            self._answered.add(method)
+            self.budget.settle(cost, charged=True)
+            if success:
+                self._job.succeeded = True
+            return result
+        self._refused[method] = self._refused.get(method, 0) + 1
+        raise CallFailed(f"{what}: refused")
+
+    async def search(self, query: str, provider: str = "nimble",
+                     retries: int = REFUSED_RETRIES) -> list[Hit]:
+        """A lite search (title, URL and snippet): the cheapest search of each provider."""
+        def call() -> Awaitable[Any]:
+            return self._router.search(query, provider=provider, search_depth="lite",
+                                       max_results=10, data_apis=False)
+
+        response = await self._attempt(SEARCH_COST[(provider, "lite")], call,
+                                       f"search {query!r} via {provider}",
+                                       (provider, "search"), retries)
+        return [Hit(url=r.url, title=r.title or "", snippet=r.content or r.description or "",
+                    provider=provider)
+                for r in (response.results if response is not None else [])]
+
+    async def extract(self, url: str, provider: str = "nimble") -> str | None:
+        """The whole served text of ``url``, or None when the provider has no page."""
+        def call() -> Awaitable[Any]:
+            return self._router.extract(url, provider=provider, data_apis=False)
+
+        response = await self._attempt(EXTRACT_COST[provider], call, f"extract {url}",
+                                       (provider, "extract"))
+        if response is None:
+            return None
+        for document in response.documents:
+            return document.content or ""
+        return None
+
+    async def research(self, query: str, fields: tuple[str, ...]) -> list[Claim]:
+        """One research run: started once (25 units once accepted, never restarted), then
+        waited for; a refused or lost status check is simply asked again."""
+        schema = {"type": "object",
+                  "properties": {name: {"type": ["string", "integer", "null"]}
+                                 for name in fields}}
+        what = f"research {query!r}"
+
+        def submit() -> Awaitable[Any]:
+            return self._router.submit_research(query, provider="nimble", output_schema=schema)
+
+        run = await self._attempt(RESEARCH_COST, submit, what, ("nimble", "research"),
+                                  success=False)
+        response = await self._research_result(run, what)
+        self._job.succeeded = True
+        structured = response.structured or {}
+        claims = []
+        for citation in response.citations:
+            name = (citation.field or "").removeprefix("$.")
+            if name not in fields or structured.get(name) is None:
+                continue
+            excerpts = list((citation.extra or {}).get("excerpts") or [])
+            if citation.snippet and citation.snippet not in excerpts:
+                excerpts.append(citation.snippet)
+            claims.extend(Claim(field=name, value=structured[name], url=citation.url,
+                                excerpt=excerpt) for excerpt in excerpts)
+        return claims
+
+    async def _research_result(self, run: Any, what: str) -> Any:
+        """The accepted run's answer. A refused or lost status check of a run still queued
+        or running is asked again, a bounded number of times; a run that ended without an
+        answer (failed or cancelled) is not waited for. The first look is always taken (an
+        answer that came with the start costs nothing to read); later ones stop at the
+        fast-regime cut-off (R-04)."""
+        give_up = time.monotonic() + min(RESEARCH_SECONDS, max(self.remaining() - 1, 1))
+        for check in range(1 + MAX_STATUS_RECHECKS):
+            left = give_up - time.monotonic()
+            if self._fast:
+                left = min(left, max(FAST_CUTOFF - (time.monotonic() - self.started), 0))
+                if check == 0:
+                    left = max(left, FIRST_LOOK_SECONDS)
+            if left <= 0:
+                break
+            started = time.monotonic()
+            try:
+                answer = await asyncio.wait_for(run.aresult(timeout=None), left)
+                self._timed(started)
+                return answer
+            except ProviderError as exc:
+                self._timed(started)
+                status = exc.status_code
+                progress = getattr(run, "progress", None)
+                ended = progress is not None and progress.is_terminal
+                if ended or (status is not None and status != 429 and status < 500):
+                    raise CallFailed(f"{what}: the run failed: {exc}") from exc
+                log.info("%s: status check answered %s; asking again", what, status)
+            except (asyncio.TimeoutError, WebRouterError) as exc:
+                raise CallFailed(f"{what}: no result in time") from exc
+            await asyncio.sleep(RETRY_WAIT_SECONDS)
+        raise CallFailed(f"{what}: no result in time")
