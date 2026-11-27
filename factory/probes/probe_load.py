@@ -22,6 +22,12 @@ from appendixa import FIELDS, Corpus
 from common import Mock, Service, args_parser
 
 
+def view(field):
+    """What must not depend on load: status, value and (stage 2) the candidate set."""
+    return (field["status"], field["value"],
+            tuple(sorted(f"{c['value']}|{c['url']}" for c in field.get("candidates", []))))
+
+
 def main():
     p = args_parser(__doc__)
     p.add_argument("command", choices=("burst",))
@@ -44,7 +50,7 @@ def main():
         for d in domains:
             if d in sample:
                 assert svc.create(token, d).status_code == 202
-                baseline[d] = {f: v["status"] for f, v in svc.settle(token, d)["fields"].items()}
+                baseline[d] = {f: view(v) for f, v in svc.settle(token, d)["fields"].items()}
     svc.reset()
     token = svc.login()
     mock.reset()
@@ -112,10 +118,12 @@ def main():
         diffs = []
         for d in domains:
             for f in FIELDS:
-                want = baseline[d][f] if d in baseline else "unknown"
-                if bodies[d]["fields"][f]["status"] != want:
-                    diffs.append((d, f, want, bodies[d]["fields"][f]["status"]))
-        print(f"  field statuses differing from the one-at-a-time run: {len(diffs)} {diffs[:8]}")
+                want = baseline[d][f] if d in baseline else ("unknown", None, ())
+                got = view(bodies[d]["fields"][f])
+                if got != want:
+                    diffs.append((d, f, (want[0], want[1], len(want[2])), (got[0], got[1], len(got[2]))))
+        print(f"  fields differing from the one-at-a-time run (status, value or candidates): "
+              f"{len(diffs)} {diffs[:8]}")
         if diffs:
             problems.append("status differences")
     if a.stub:

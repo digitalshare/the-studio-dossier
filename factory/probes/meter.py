@@ -157,8 +157,10 @@ def run_pass(name, svc, mock, token, corpus, a, epoch, previous):
         units = sum(c["cost"] for c in calls)
         # S1-118: a build's citations are text served in that build
         rows, problems = (judge2 if a.stage == 2 else judge)(corpus, body, domain, calls, epoch)
-        if name == "refresh":
+        if name == "refresh" and a.stage == 1:
             problems += reread_problems(domain, calls, previous[domain])
+        if a.stage == 2:
+            problems += gathering_problems(calls)
         previous[domain] = body
         if body["state"] != "ready":
             problems.append(f"state {body['state']}")
@@ -249,6 +251,24 @@ def renders(results):
     print(f"stage 2: rendered extracts {len(rendered)} ({sum(c['cost'] for c in rendered)} units), plain "
           f"{len(calls) - len(rendered)}; fields fully correct (strict) {strict}/{6 * len(results)}; "
           f"candidates returned {have} of {want}")
+
+
+def gathering_problems(calls):
+    """Stage 2 rulings: research in every build (B-08), only browser text makes candidates so
+    plain extracts are waste (B-03), and no page is read twice in one build."""
+    out = []
+    if not any(c["method"] == "research" for c in calls):
+        out.append("B-08: no research call in this build")
+    asked = []
+    for c in calls:
+        if c["method"] == "extract" and c["status"] == 200:
+            asked += c["urls"]
+            if c["provider"] == "nimble" and c["cost"] == len(c["urls"]):
+                out.append(f"B-03: plain (not rendered) nimble extract of {c['urls']}")
+    twice = sorted({u for u in asked if asked.count(u) > 1})
+    if twice:
+        out.append(f"URL extracted more than once in one build: {twice}")
+    return out
 
 
 def report(name, results):

@@ -38,7 +38,7 @@ def classify(path, body):
                 "fast" if body.get("search_depth") == "standard" else "lite")
             return provider, "search", {"lite": 1, "fast": 5, "deep": 15}[depth]
         if path.endswith("/v2/extract"):
-            return provider, "extract", 1
+            return provider, "extract", 3 if body.get("render") is True else 1
         if path.endswith("/v2/agents/runs"):
             return provider, "research", 25
     if provider == "tavily":

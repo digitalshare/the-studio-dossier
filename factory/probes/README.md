@@ -82,3 +82,8 @@ weights; adding cases can push their page out of reach of every sensible query.
   read wins, lost responses retried with the same key and body, insecure origin, and the
   stage-1 export to stage-2 upgrade with a signed-in browser (API calls proxied to the stage-1
   service until the import).
+- `probe_upgrade_api.py --source S1 --service S2 --service2 S2B`: stage-1 export to stage-2 import
+  (ruling B-01) and the stage-2 round trip.
+- `probe_s2_corpus.py gen|run`: long pages without field phrases in their first 300 characters
+  (ruling R2-1) and a crowded company with hidden research-cited pages (F1), with research
+  answered 429 once or delayed.
