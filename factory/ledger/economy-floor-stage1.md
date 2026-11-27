@@ -10,7 +10,7 @@ Owner: script-supervisor. Target for the editor's measured units. Computed from 
 
 ## Per company and epoch
 
-`pages` = searchable pages. `support outside top 10` = pages carrying support that the domain search misses. `fields only outside` = known fields with no supporting page at all in the domain top 10, research-only ones excluded.
+`pages` = searchable pages. `support outside top 10` = pages carrying support that the domain search misses.
 
 | company | ep | known | pages | support outside top 10 | A | B | Bm | forced spend | research only / unknown |
 |---|---|---|---|---|---|---|---|---|---|
@@ -50,7 +50,7 @@ Research is forced for 9 of 12 companies in each epoch (225 units): 8 have a res
 
 ## How the A plans work
 
-A starts with the domain search (1) and adds, where needed, lite searches (1 each), extracts (1 each) and research (25). It never pays for a fast or deep search. Each search part is at most 3 units, so trying up to two extra searches proves it minimal within the query pool (a third would cost at least 4).
+A starts with the domain search (1) and adds, where needed, lite searches (1 each), extracts (1 each) and research (25). It never pays for a fast or deep search. Apart from research, no plan costs more than 3 units. Any plan with three extra searches costs at least 4, so trying up to two proves each plan minimal within the query pool.
 
 | company | ep | domain depth | other searches in one optimal plan | extracts | research |
 |---|---|---|---|---|---|
@@ -114,36 +114,36 @@ These queries are examples found with hindsight. They are **not** a recommended 
 
 ## Snippets and full text
 
-- Most sample pages are short: the prose is under 300 characters on all but a few pages per company, so the lite snippet is the whole page. In every epoch, each served text is under 1500 characters, apart from any shortfall in the last column below.
+- Most sample pages are short: the prose is under 300 characters on all but a few pages per company, so the lite snippet is the whole page. In both epochs every searchable page's served text is under 1500 characters, so in the sample a fast search (5) returns up to 10 complete pages.
 - The only fields that no lite snippet can establish are larkspur founded_year and ostrava hq_city and founded_year. In both companies one extract covers it.
 - The sealed corpus may have longer pages and has its own ranking noise. Compare policies against these floors, but do not tune queries or page-length assumptions to the sample.
 
 | company | ep | pages | prose < 300 | served < 1500 | searches used to reach every page (B) | pages reached |
 |---|---|---|---|---|---|---|
-| ashgrove-solar | 0 | 15 | 14 (of reached) | 15 | 3 | 15 |
-| ashgrove-solar | 1 | 15 | 14 (of reached) | 15 | 3 | 15 |
-| brightwater-labs | 0 | 18 | 17 (of reached) | 18 | 4 | 18 |
-| brightwater-labs | 1 | 19 | 17 (of reached) | 19 | 4 | 19 |
-| corvid-security | 0 | 14 | 12 (of reached) | 14 | 3 | 14 |
-| corvid-security | 1 | 14 | 12 (of reached) | 14 | 3 | 14 |
-| ferncliff-foods | 0 | 20 | 18 (of reached) | 20 | 4 | 20 |
-| ferncliff-foods | 1 | 19 | 17 (of reached) | 19 | 3 | 19 |
-| halvorsen-robotics | 0 | 14 | 9 (of reached) | 14 | 2 | 14 |
-| halvorsen-robotics | 1 | 15 | 10 (of reached) | 15 | 2 | 15 |
-| larkspur-health | 0 | 18 | 17 (of reached) | 18 | 2 | 18 |
-| larkspur-health | 1 | 19 | 18 (of reached) | 19 | 3 | 19 |
-| mosaic-freight | 0 | 12 | 11 (of reached) | 12 | 2 | 12 |
-| mosaic-freight | 1 | 12 | 11 (of reached) | 12 | 2 | 12 |
-| ostrava-mobility | 0 | 18 | 17 (of reached) | 18 | 3 | 18 |
-| ostrava-mobility | 1 | 19 | 18 (of reached) | 19 | 3 | 19 |
-| pemberton-analytics | 0 | 12 | 9 (of reached) | 12 | 2 | 12 |
-| pemberton-analytics | 1 | 12 | 9 (of reached) | 12 | 2 | 12 |
-| quillmate | 0 | 16 | 13 (of reached) | 16 | 2 | 16 |
-| quillmate | 1 | 17 | 14 (of reached) | 17 | 2 | 17 |
-| tidemark-energy | 0 | 21 | 20 (of reached) | 21 | 5 | 20 |
-| tidemark-energy | 1 | 22 | 21 (of reached) | 22 | 7 | 21 |
-| windrush-bakery | 0 | 14 | 13 (of reached) | 14 | 3 | 14 |
-| windrush-bakery | 1 | 14 | 13 (of reached) | 14 | 3 | 14 |
+| ashgrove-solar | 0 | 15 | 14 | 15 | 3 | 15 |
+| ashgrove-solar | 1 | 15 | 14 | 15 | 3 | 15 |
+| brightwater-labs | 0 | 18 | 17 | 18 | 4 | 18 |
+| brightwater-labs | 1 | 19 | 17 | 19 | 4 | 19 |
+| corvid-security | 0 | 14 | 12 | 14 | 3 | 14 |
+| corvid-security | 1 | 14 | 12 | 14 | 3 | 14 |
+| ferncliff-foods | 0 | 20 | 18 | 20 | 4 | 20 |
+| ferncliff-foods | 1 | 19 | 17 | 19 | 3 | 19 |
+| halvorsen-robotics | 0 | 14 | 9 | 14 | 2 | 14 |
+| halvorsen-robotics | 1 | 15 | 10 | 15 | 2 | 15 |
+| larkspur-health | 0 | 18 | 17 | 18 | 2 | 18 |
+| larkspur-health | 1 | 19 | 18 | 19 | 3 | 19 |
+| mosaic-freight | 0 | 12 | 11 | 12 | 2 | 12 |
+| mosaic-freight | 1 | 12 | 11 | 12 | 2 | 12 |
+| ostrava-mobility | 0 | 18 | 17 | 18 | 3 | 18 |
+| ostrava-mobility | 1 | 19 | 18 | 19 | 3 | 19 |
+| pemberton-analytics | 0 | 12 | 9 | 12 | 2 | 12 |
+| pemberton-analytics | 1 | 12 | 9 | 12 | 2 | 12 |
+| quillmate | 0 | 16 | 13 | 16 | 2 | 16 |
+| quillmate | 1 | 17 | 14 | 17 | 2 | 17 |
+| tidemark-energy | 0 | 21 | 20 | 21 | 5 | 20 |
+| tidemark-energy | 1 | 22 | 21 | 22 | 7 | 21 |
+| windrush-bakery | 0 | 14 | 13 | 14 | 3 | 14 |
+| windrush-bakery | 1 | 14 | 13 | 14 | 3 | 14 |
 
 ## Which spend is unavoidable for an unknown field
 
@@ -157,7 +157,7 @@ A blind build cannot prove it has seen every page, since search never states a t
 
 ## Method and limits
 
-- Query pool: company name or domain plus each Appendix A statement phrase, name plus 14 generic words, and name plus each page title. A better query could lower a discovery count. It cannot lower A below domain search + research + 1 where an extra read is needed.
+- Query pool: company name or domain plus each Appendix A statement phrase, name plus 14 generic words, and name plus each page title. A better query could lower a discovery count.
 - A sentence counts from a snippet or fast body only when it is complete there (A-02).
 - Citations are whole sentences of served prose, with no render. Values come only from search-returned pages, their extracts and supported research claims (A-01, A-03).
 - Correct unknown fields are not counted in the per-field figures. The denominator is known fields (69 per epoch).
