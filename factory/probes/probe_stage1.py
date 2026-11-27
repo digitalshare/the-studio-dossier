@@ -1114,6 +1114,25 @@ def audit_gaps(x, ok):
     ok.status(s.get("/dossiers", t), 200, what="rejected resets changed nothing")
 
 
+@probe
+def fifty_builds_at_once_end_in_ten(x, ok):
+    """S1-121 / S1-014: 50 requests in flight, providers answering at once: every build ends
+    within 10 s of its request. The companies have no pages, so every field stays unknown."""
+    t, _ = x.fresh()
+    domains = [f"ghost-{key()[:8]}.test" for _ in range(50)]
+    started, ended = time.monotonic(), {}
+    rs = parallel(50, lambda i: x.svc.create(t, domains[i]))
+    ok(all(r.status_code == 202 for r in rs), "creates")
+    while len(ended) < 50 and time.monotonic() - started < 120:
+        for row in x.svc.get("/dossiers?limit=200", t).json()["dossiers"]:
+            if row["state"] != "building":
+                ended.setdefault(row["domain"], time.monotonic() - started)
+        time.sleep(0.2)
+    late = sum(v > 10 for v in ended.values()) + 50 - len(ended)
+    ok(late == 0, f"{late}/50 builds took over 10 s; slowest {max(ended.values(), default=0):.1f}s; "
+                  f"{len(x.mock.log())} provider calls")
+
+
 def main():
     p = args_parser(__doc__)
     p.add_argument("-k", default="", help="only probes whose name contains this")

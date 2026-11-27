@@ -4,6 +4,8 @@ Runs in a plain python container (standard library only). Environment:
   UPSTREAM   mock base URL, e.g. http://editor-web:8080 (needed for forwarded calls)
   FAIL       comma list of methods that get no answer: search,extract,research (default all)
   MODE       drop (close the connection) | hang (never answer; record when the client gives up)
+             | garbage (answer 200 with a body that is not JSON)
+  RESEARCH_SECONDS  a research run stays queued this long after it is created
   FORWARD    1: a failed call is first sent upstream, so the provider did receive and serve it
 
 GET /_log lists every billable attempt with its table price and, for hang, how long the
@@ -22,6 +24,8 @@ UPSTREAM = os.environ.get("UPSTREAM", "")
 FAIL = set(os.environ.get("FAIL", "search,extract,research").split(","))
 MODE = os.environ.get("MODE", "drop")
 FORWARD = os.environ.get("FORWARD") == "1"
+RESEARCH_SECONDS = float(os.environ.get("RESEARCH_SECONDS", "0"))
+RUNS = {}   # research run id -> when it was created
 LOG, LOCK = [], threading.Lock()
 
 
@@ -79,7 +83,16 @@ class Handler(BaseHTTPRequestHandler):
             with LOCK:
                 LOG.clear()
             return self.reply(200, b"{}")
-        return self.reply(*self.upstream(None))
+        status, data = self.upstream(None)
+        parts = self.path.split("?")[0].split("/")
+        run = parts[parts.index("runs") + 1] if "runs" in parts[:-1] else None
+        if run in RUNS and time.monotonic() - RUNS[run] < RESEARCH_SECONDS:
+            if self.path.split("?")[0].endswith("/result"):
+                return self.reply(409, b'{"error": {"code": "409", "message": "the run has not completed"}}')
+            body = json.loads(data)
+            body.update(status="queued", is_active=True, completed_at=None)
+            data = json.dumps(body).encode()
+        return self.reply(status, data)
 
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -94,9 +107,14 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             LOG.append(entry)
         if not entry["failed"]:
-            return self.reply(*self.upstream(raw))
+            status, data = self.upstream(raw)
+            if method == "research" and status == 200:
+                RUNS[json.loads(data)["id"]] = time.monotonic()
+            return self.reply(status, data)
         if FORWARD:
             self.upstream(raw)
+        if MODE == "garbage":
+            return self.reply(200, b"<html>upstream proxy error</html>")
         if MODE == "hang":
             started = time.monotonic()
             while time.monotonic() - started < 600:

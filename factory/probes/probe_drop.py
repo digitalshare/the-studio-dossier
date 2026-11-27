@@ -43,7 +43,7 @@ def wait(url):
     raise RuntimeError(f"not ready: {url}")
 
 
-def scenario(image, name, stub_env, base=f"http://{STUB}:8080"):
+def scenario(image, name, stub_env, base=f"http://{STUB}:8080", domain=DOMAIN):
     for c in (STUB, SVC):
         docker("rm", "-f", c, check=False)
     env = [x for k, v in stub_env.items() for x in ("-e", f"{k}={v}")]
@@ -61,11 +61,11 @@ def scenario(image, name, stub_env, base=f"http://{STUB}:8080"):
     svc.reset()
     token = svc.login()
     started = time.monotonic()
-    assert svc.create(token, DOMAIN).status_code == 202
-    body = svc.settle(token, DOMAIN, 320)
+    assert svc.create(token, domain).status_code == 202
+    body = svc.settle(token, domain, 320)
     took = time.monotonic() - started
     time.sleep(3)
-    after = svc.dossier(token, DOMAIN)
+    after = svc.dossier(token, domain)
     log = httpx.get(f"http://127.0.0.1:{STUB_PORT}/_log", timeout=5).json()
     return svc, body, after, log, took
 
@@ -83,7 +83,14 @@ def main():
         ("research dropped", {"FAIL": "research"}, "ready"),
         ("connection refused", None, "failed"),
     ]
+    runs += [
+        ("garbled 200 answers to every call", {"MODE": "garbage", "FORWARD": "1"}, None),
+        ("garbled 200 answers to extract and research",
+         {"MODE": "garbage", "FAIL": "extract,research", "FORWARD": "1"}, "ready")]
     if a.slow:
+        # windrush-bakery's founded_year is supported only by research
+        runs += [(f"research run takes {n} s, as a live one does", {"FAIL": "none", "RESEARCH_SECONDS": str(n)},
+                  "ready") for n in (35, 60)]
         runs += [("search and extract never answer", {"MODE": "hang", "FAIL": "search,extract"}, None),
                  ("every call never answers", {"MODE": "hang"}, "failed")]
     failures = 0
@@ -93,10 +100,16 @@ def main():
                 continue
             refused = env is None
             bad = []
+            live_like = "as a live one does" in name
             try:
-                svc, body, after, log, took = scenario(
-                    a.image, name, env or {},
-                    **({"base": f"http://{STUB}:9"} if refused else {}))
+                # partial failures need a company that goes on to extract and research
+                extra = {"base": f"http://{STUB}:9"} if refused else (
+                    {"domain": "windrush-bakery.test"}
+                    if live_like or (env or {}).get("FAIL") else {})
+                svc, body, after, log, took = scenario(a.image, name, env or {}, **extra)
+                if live_like and body["fields"]["founded_year"]["value"] != 2008:
+                    bad.append(f"founded_year {body['fields']['founded_year']['value']!r}: the research "
+                               "claim (founded 2008) was not used although the run completed")
                 price = sum(e["price"] for e in log)
                 spent = body["spent_units"]
                 if state and body["state"] != state:
