@@ -402,10 +402,14 @@ def test_audit_fixes():
     async def t(api):
         h = api.auth()
         # Encoded slashes stay inside the domain segment: 422, not an unknown route.
-        for path in ("/dossiers/https%3A%2F%2Facme.test", "/dossiers/a.test%2Fx"):
+        for path in ("/dossiers/https%3A%2F%2Facme.test", "/dossiers/a.test%2Fx",
+                     "/dossiers/a.test%0Ax"):
             assert code(await api.http.get(path, headers=h)) == "validation_failed"
             r = await api.http.post(path + "/refresh", headers=api.auth(key="r"))
             assert code(r) == "validation_failed"
+        await api.create("a.test", key="nl")
+        r = await api.http.post("/dossiers/a.test%0A/refresh", headers=api.auth(key="r-nl"))
+        assert r.status_code == 202 and r.json()["domain"] == "a.test"
         for path in ("/health/", "/dossiers/", "/dossiers/acme.test/", "/dossiers//refresh"):
             r = await api.http.get(path, headers=h)
             assert r.status_code == 404 and code(r) == "not_found", path

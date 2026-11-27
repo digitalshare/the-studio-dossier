@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 
 from starlette.applications import Starlette
+from starlette.convertors import Convertor, register_url_convertor
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -65,6 +66,21 @@ class _Guard:
                 await response(scope, receive, send)
 
 
+class _AnythingConvertor(Convertor[str]):
+    """Like ``path`` but also across line breaks, so that a decoded ``%0A`` in a dossier
+    path reaches the handler (which validates the domain) instead of missing the route."""
+    regex = "(?s:.*)"
+
+    def convert(self, value: str) -> str:
+        return value
+
+    def to_string(self, value: str) -> str:
+        return value
+
+
+register_url_convertor("anything", _AnythingConvertor())
+
+
 def create_app(engine: ResearchEngine | None = None) -> Starlette:
     """The application; ``engine`` replaces the provider-backed research engine (tests)."""
     routes = [
@@ -77,7 +93,7 @@ def create_app(engine: ResearchEngine | None = None) -> Starlette:
         Route("/auth/login", auth.login, methods=["POST"]),
         Route("/dossiers", dossiers.list_dossiers, methods=["GET"]),
         Route("/dossiers", dossiers.create_dossier, methods=["POST"]),
-        Route("/dossiers/{rest:path}", dossiers.dossier_path, methods=["GET", "POST"]),
+        Route("/dossiers/{rest:anything}", dossiers.dossier_path, methods=["GET", "POST"]),
     ]
     app = Starlette(
         routes=routes,

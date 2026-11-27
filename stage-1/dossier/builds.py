@@ -33,6 +33,8 @@ def start_build(state: State, dossier: Dossier, at: datetime, engine: ResearchEn
 
 async def _run(dossier: Dossier, run: RunningBuild, engine: ResearchEngine) -> None:
     def record_spend(units: int) -> None:
+        if units < 0:  # a cost once recorded is never refunded (spent_units never falls)
+            raise ValueError("spend must not be negative")
         run.spent += units
 
     job = BuildJob(domain=dossier.domain, previous=dict(dossier.fields), record_spend=record_spend)
