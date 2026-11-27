@@ -102,6 +102,7 @@ class Settings:
 
 SNIPPET_LENGTH = 300  # a lite snippet shows at most this much prose
 SLOW_ANSWER = 0.5  # a build whose calls take longer than this (median) has slow providers
+BATCH_AFTER_SECONDS = 3.0  # a build this old runs a field's remaining phrases at once
 FAST_ANSWER_SECONDS = 0.5  # a search answered this quickly comes from a fast provider
 READ_RESERVE_UNITS = 10  # a slow build's phrase searches leave this much for reading
                          # the pages they return
@@ -411,14 +412,15 @@ class _Build:
     async def _phrase_searches(self, field: str) -> None:
         """The field's phrase-by-phrase searches, one at a time, stopping for this field
         once it is supported or, after at least ``MIN_DRY_ANSWERS`` answered searches, at
-        an answered search that returns no unread page. When the build turns slow, the
-        rest run at once."""
+        an answered search that returns no unread page. When the build turns slow, or has
+        run BATCH_AFTER_SECONDS (refusal waits make it late without slow answers), the rest
+        run at once."""
         queries = self._widening_queries(2, field)
         answered = 0
         for index, query in enumerate(queries):
             if field not in self.evidence.missing():
                 return
-            if self._started_slow():
+            if self._started_slow() or time.monotonic() - self.started > BATCH_AFTER_SECONDS:
                 await self._searches(queries[index:])
                 return
             before = set(self._unread_counted())
