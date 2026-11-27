@@ -11,8 +11,8 @@
   --line: #d9dee5;
   --accent: #1f5fbf;       /* primary actions and links, 6:1 on white */
   --accent-ink: #ffffff;
-  --focus: #b45309;        /* focus ring, 5:1 on white and on paper */
-  --control-line: #7b8594; /* input and button borders, 3.7:1 on white */
+  --focus: #b45309;        /* focus ring, 5.0:1 on white, 4.7:1 on paper */
+  --control-line: #7b8594; /* input and button borders, 3.7:1 on white, 3.5:1 on paper */
   --chip-bg: #eef1f5;
 
   --known: #1d6b3a;    --known-bg: #e3f3e8;
