@@ -1,0 +1,3945 @@
+{
+ "source": "web/corpus/sample, epochs 0 and 1, stage-1.md Appendix A with ledger rulings",
+ "companies": {
+  "ashgrove-solar.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ashgrove Solar GmbH",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ashgrove-solar.test/about",
+          "excerpt": "Ashgrove Solar trades under the registered name Ashgrove Solar GmbH in all of its markets.",
+          "via": "search",
+          "end_offset": 178,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "unknown",
+      "values": [],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Marcus Mensah",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ashgrove-solar.test/team",
+          "excerpt": "Marcus Mensah serves as CEO of Ashgrove Solar.",
+          "via": "search",
+          "end_offset": 122,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://businessbeat.test/2025/09/ashgrove-solar-eyes-new-markets",
+          "excerpt": "\"Our customers asked for this,\" said Ashgrove Solar CEO Marcus Mensah.",
+          "via": "search",
+          "end_offset": 154,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2019,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ashgrove-solar.test/about",
+          "excerpt": "Ashgrove Solar was established in 2019 as a two-person project.",
+          "via": "search",
+          "end_offset": 242,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://startupindex.test/companies/ashgrove-solar",
+          "excerpt": "Year established for Ashgrove Solar is 2019.",
+          "via": "search",
+          "end_offset": 95,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "11-50",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/ashgrove-solar",
+          "excerpt": "Ashgrove Solar reports a headcount of 25.",
+          "via": "search",
+          "end_offset": 137,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 21500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://businessbeat.test/2025/09/ashgrove-solar-eyes-new-markets",
+          "excerpt": "Investors have put $21.5 million of investment into Ashgrove Solar so far.",
+          "via": "search",
+          "end_offset": 229,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 15
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ashgrove Solar GmbH",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ashgrove-solar.test/about",
+          "excerpt": "Ashgrove Solar trades under the registered name Ashgrove Solar GmbH in all of its markets.",
+          "via": "search",
+          "end_offset": 178,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Cork",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ashgrove-solar.test/about",
+          "excerpt": "Ashgrove Solar is headquartered in Cork.",
+          "via": "search",
+          "end_offset": 219,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Marcus Mensah",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ashgrove-solar.test/team",
+          "excerpt": "Marcus Mensah serves as CEO of Ashgrove Solar.",
+          "via": "search",
+          "end_offset": 122,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://businessbeat.test/2025/09/ashgrove-solar-eyes-new-markets",
+          "excerpt": "\"Our customers asked for this,\" said Ashgrove Solar CEO Marcus Mensah.",
+          "via": "search",
+          "end_offset": 154,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2019,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ashgrove-solar.test/about",
+          "excerpt": "Ashgrove Solar was established in 2019 as a two-person project.",
+          "via": "search",
+          "end_offset": 283,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://startupindex.test/companies/ashgrove-solar",
+          "excerpt": "Year established for Ashgrove Solar is 2019.",
+          "via": "search",
+          "end_offset": 95,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "11-50",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/ashgrove-solar",
+          "excerpt": "Ashgrove Solar reports a headcount of 25.",
+          "via": "search",
+          "end_offset": 137,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "unknown",
+      "values": [],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 15
+   }
+  },
+  "brightwater-labs.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Brightwater Labs Inc.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://brightwater-labs.test/company",
+          "excerpt": "Brightwater Labs trades through its registered company, Brightwater Labs Inc., which issues every invoice.",
+          "via": "search",
+          "end_offset": 207,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/70797957/officers",
+          "excerpt": "The register records Brightwater Labs Inc. as the registered name of the company trading as Brightwater Labs.",
+          "via": "search",
+          "end_offset": 164,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Columbus",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/70797957",
+          "excerpt": "Brightwater Labs has its registered office in Columbus.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Felix Kowalski",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://brightwater-labs.test/leadership",
+          "excerpt": "Felix Kowalski is the chief executive of Brightwater Labs.",
+          "via": "search",
+          "end_offset": 140,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2010,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/brightwater-labs",
+          "excerpt": "Year established for Brightwater Labs is 2010.",
+          "via": "search",
+          "end_offset": 143,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "1001-5000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://firmographics.test/companies/brightwater-labs",
+          "excerpt": "Brightwater Labs reports a headcount of 3,722.",
+          "via": "search",
+          "end_offset": 103,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "51-200",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/brightwater-labs",
+          "excerpt": "Estimated staff at Brightwater Labs: 130 employees.",
+          "via": "search",
+          "end_offset": 96,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 48500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://harbourdaily.test/2025/10/brightwater-labs-bets-on-low-energy-desalination-units",
+          "excerpt": "Brightwater Labs has raised US$48.5 million in total equity funding.",
+          "via": "search",
+          "end_offset": 150,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "hq_city",
+      "claimed_value": "Columbus",
+      "url": "https://companies-register.test/entity/70797957",
+      "excerpt": "Brightwater Labs has its registered office in Columbus.",
+      "asserted": true,
+      "excerpt_supports": "Columbus",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 18
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Brightwater Labs Inc.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://brightwater-labs.test/company",
+          "excerpt": "Brightwater Labs trades through its registered company, Brightwater Labs Inc., which issues every invoice.",
+          "via": "search",
+          "end_offset": 207,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/70797957/officers",
+          "excerpt": "The register records Brightwater Labs Inc. as the registered name of the company trading as Brightwater Labs.",
+          "via": "search",
+          "end_offset": 164,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Columbus",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/70797957",
+          "excerpt": "Brightwater Labs has its registered office in Columbus.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Felix Kowalski",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://brightwater-labs.test/leadership",
+          "excerpt": "Felix Kowalski is the chief executive of Brightwater Labs.",
+          "via": "search",
+          "end_offset": 140,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2010,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/brightwater-labs",
+          "excerpt": "Year established for Brightwater Labs is 2010.",
+          "via": "search",
+          "end_offset": 143,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://techcurrent.test/2026/04/brightwater-labs-widens-its-reach",
+          "excerpt": "Brightwater Labs was established in 2010 as a two-person project.",
+          "via": "search",
+          "end_offset": 155,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "1001-5000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://firmographics.test/companies/brightwater-labs",
+          "excerpt": "Brightwater Labs reports a headcount of 3,722.",
+          "via": "search",
+          "end_offset": 103,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "51-200",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/brightwater-labs",
+          "excerpt": "Estimated staff at Brightwater Labs: 130 employees.",
+          "via": "search",
+          "end_offset": 96,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 42500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://harbourdaily.test/2025/10/brightwater-labs-bets-on-low-energy-desalination-units",
+          "excerpt": "All told, Brightwater Labs has raised US$42.5 million since launch.",
+          "via": "search",
+          "end_offset": 149,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "hq_city",
+      "claimed_value": "Columbus",
+      "url": "https://companies-register.test/entity/70797957",
+      "excerpt": "Brightwater Labs has its registered office in Columbus.",
+      "asserted": true,
+      "excerpt_supports": "Columbus",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 19
+   }
+  },
+  "corvid-security.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Corvid Security Holdings Inc.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/corvid-security",
+          "excerpt": "Corvid Security Holdings Inc. is listed as the legal entity for Corvid Security.",
+          "via": "search",
+          "end_offset": 117,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Corvid Security Inc.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/company",
+          "excerpt": "Corvid Security Inc. is the registered company behind the Corvid Security brand.",
+          "via": "search",
+          "end_offset": 174,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Austin",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/company",
+          "excerpt": "The Corvid Security team works from its headquarters in Austin.",
+          "via": "search",
+          "end_offset": 238,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Marcus Dalton",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/team",
+          "excerpt": "Marcus Dalton serves as CEO of Corvid Security.",
+          "via": "search",
+          "end_offset": 99,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2003,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/company",
+          "excerpt": "Founded in 2003, Corvid Security now sells inbox threat filtering in several countries.",
+          "via": "search",
+          "end_offset": 326,
+          "in_lite_snippet": false
+         },
+         {
+          "url": "https://companyfile.test/companies/corvid-security",
+          "excerpt": "Corvid Security was established in 2003.",
+          "via": "search",
+          "end_offset": 158,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "1001-5000",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/careers",
+          "excerpt": "Corvid Security employs about 1,575 people.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 84000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://businessbeat.test/2025/11/corvid-security-eyes-new-markets",
+          "excerpt": "Corvid Security has raised US$84 million from investors to date.",
+          "via": "search",
+          "end_offset": 152,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "headcount_range",
+      "claimed_value": "1001-5000",
+      "url": "https://corvid-security.test/careers",
+      "excerpt": "Corvid Security employs about 1,575 people.",
+      "asserted": true,
+      "excerpt_supports": "1001-5000",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 14
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Corvid Security Holdings Inc.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/corvid-security",
+          "excerpt": "Corvid Security Holdings Inc. is listed as the legal entity for Corvid Security.",
+          "via": "search",
+          "end_offset": 117,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Corvid Security Inc.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/company",
+          "excerpt": "Corvid Security Inc. is the registered company behind the Corvid Security brand.",
+          "via": "search",
+          "end_offset": 174,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Austin",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/company",
+          "excerpt": "The Corvid Security team works from its headquarters in Austin.",
+          "via": "search",
+          "end_offset": 238,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Marcus Dalton",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/team",
+          "excerpt": "Marcus Dalton serves as CEO of Corvid Security.",
+          "via": "search",
+          "end_offset": 99,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2003,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/company",
+          "excerpt": "Founded in 2003, Corvid Security now sells inbox threat filtering in several countries.",
+          "via": "search",
+          "end_offset": 326,
+          "in_lite_snippet": false
+         },
+         {
+          "url": "https://companyfile.test/companies/corvid-security",
+          "excerpt": "Corvid Security was established in 2003.",
+          "via": "search",
+          "end_offset": 158,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "1001-5000",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://corvid-security.test/careers",
+          "excerpt": "Corvid Security employs about 1,575 people.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 84000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://businessbeat.test/2025/11/corvid-security-eyes-new-markets",
+          "excerpt": "Corvid Security has raised US$84 million from investors to date.",
+          "via": "search",
+          "end_offset": 152,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "headcount_range",
+      "claimed_value": "1001-5000",
+      "url": "https://corvid-security.test/careers",
+      "excerpt": "Corvid Security employs about 1,575 people.",
+      "asserted": true,
+      "excerpt_supports": "1001-5000",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 14
+   }
+  },
+  "ferncliff-foods.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ferncliff Foods Ltd",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/22077300",
+          "excerpt": "Ferncliff Foods Ltd is the registered name entered under number 22077300.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "unknown",
+      "values": [],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ingrid Brennan",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ferncliff-foods.test/team",
+          "excerpt": "Ingrid Brennan is the chief executive of Ferncliff Foods.",
+          "via": "search",
+          "end_offset": 109,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Priya Castillo",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2025/07/ferncliff-foods-bets-on-oat-based-ready-meals",
+          "excerpt": "\"Our customers asked for this,\" said Ferncliff Foods CEO Priya Castillo.",
+          "via": "search",
+          "end_offset": 208,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2013,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2025/07/ferncliff-foods-bets-on-oat-based-ready-meals",
+          "excerpt": "Ferncliff Foods was established in 2013 as a two-person project.",
+          "via": "search",
+          "end_offset": 135,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": 2015,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://getferncliff-foods.test/about-us",
+          "excerpt": "Ferncliff Foods has been operating since it was founded in 2015.",
+          "via": "search",
+          "end_offset": 125,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "501-1000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/ferncliff-foods",
+          "excerpt": "Ferncliff Foods reports a headcount of 667.",
+          "via": "search",
+          "end_offset": 87,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://techcurrent.test/2025/09/inside-the-rise-of-ferncliff-foods",
+          "excerpt": "Around 667 people work at Ferncliff Foods.",
+          "via": "search",
+          "end_offset": 115,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 19500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2025/07/ferncliff-foods-bets-on-oat-based-ready-meals",
+          "excerpt": "All told, Ferncliff Foods has raised $19.5M since launch.",
+          "via": "search",
+          "end_offset": 266,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://startupindex.test/companies/ferncliff-foods",
+          "excerpt": "Capital raised by Ferncliff Foods to date is $19.5 million.",
+          "via": "search",
+          "end_offset": 147,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "hq_city",
+      "claimed_value": "Brisbane",
+      "url": "https://ferncliff-foods.test/company",
+      "excerpt": "Ferncliff Foods plans to hold its customer conference in Brisbane next year.",
+      "asserted": false,
+      "excerpt_supports": null,
+      "page_searchable": true,
+      "excerpt_is_whole_sentence_of_page": true
+     },
+     {
+      "field": "legal_name",
+      "claimed_value": "Ferncliff Foods Ltd",
+      "url": "https://companies-register.test/entity/22077300",
+      "excerpt": "Ferncliff Foods Ltd is the registered name entered under number 22077300.",
+      "asserted": true,
+      "excerpt_supports": "Ferncliff Foods Ltd",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 20
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ferncliff Foods Ltd",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/22077300",
+          "excerpt": "Ferncliff Foods Ltd is the registered name entered under number 22077300.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "unknown",
+      "values": [],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ingrid Brennan",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ferncliff-foods.test/team",
+          "excerpt": "Ingrid Brennan is the chief executive of Ferncliff Foods.",
+          "via": "search",
+          "end_offset": 109,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Priya Castillo",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2025/07/ferncliff-foods-bets-on-oat-based-ready-meals",
+          "excerpt": "\"Our customers asked for this,\" said Ferncliff Foods CEO Priya Castillo.",
+          "via": "search",
+          "end_offset": 208,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2013,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2025/07/ferncliff-foods-bets-on-oat-based-ready-meals",
+          "excerpt": "Ferncliff Foods was established in 2013 as a two-person project.",
+          "via": "search",
+          "end_offset": 135,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": 2015,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://getferncliff-foods.test/about-us",
+          "excerpt": "Ferncliff Foods has been operating since it was founded in 2015.",
+          "via": "search",
+          "end_offset": 125,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "501-1000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/ferncliff-foods",
+          "excerpt": "Ferncliff Foods reports a headcount of 667.",
+          "via": "search",
+          "end_offset": 87,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 19500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2025/07/ferncliff-foods-bets-on-oat-based-ready-meals",
+          "excerpt": "All told, Ferncliff Foods has raised $19.5M since launch.",
+          "via": "search",
+          "end_offset": 266,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://startupindex.test/companies/ferncliff-foods",
+          "excerpt": "Capital raised by Ferncliff Foods to date is $19.5 million.",
+          "via": "search",
+          "end_offset": 147,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "hq_city",
+      "claimed_value": "Brisbane",
+      "url": "https://ferncliff-foods.test/company",
+      "excerpt": "Ferncliff Foods plans to hold its customer conference in Brisbane next year.",
+      "asserted": false,
+      "excerpt_supports": null,
+      "page_searchable": true,
+      "excerpt_is_whole_sentence_of_page": true
+     },
+     {
+      "field": "legal_name",
+      "claimed_value": "Ferncliff Foods Ltd",
+      "url": "https://companies-register.test/entity/22077300",
+      "excerpt": "Ferncliff Foods Ltd is the registered name entered under number 22077300.",
+      "asserted": true,
+      "excerpt_supports": "Ferncliff Foods Ltd",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 19
+   }
+  },
+  "halvorsen-robotics.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Halvorsen Robotics AS",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://halvorsen-robotics.test/company",
+          "excerpt": "Halvorsen Robotics trades under the registered name Halvorsen Robotics AS in all of its markets.",
+          "via": "search",
+          "end_offset": 273,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/84134936/officers",
+          "excerpt": "The register records Halvorsen Robotics AS as the registered name of the company trading as Halvorsen Robotics.",
+          "via": "search",
+          "end_offset": 172,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Utrecht",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/halvorsen-robotics",
+          "excerpt": "Halvorsen Robotics is headquartered in Utrecht.",
+          "via": "search",
+          "end_offset": 94,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Valencia",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://halvorsen-robotics.test/company",
+          "excerpt": "Based in Valencia, Halvorsen Robotics serves customers across the region.",
+          "via": "search",
+          "end_offset": 176,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Priya Dalton",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://halvorsen-robotics.test/leadership",
+          "excerpt": "As CEO of Halvorsen Robotics, Priya Dalton sets the company's direction.",
+          "via": "search",
+          "end_offset": 127,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2019,
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/84134936",
+          "excerpt": "Halvorsen Robotics was incorporated in 2019.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "1001-5000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/halvorsen-robotics",
+          "excerpt": "Estimated staff at Halvorsen Robotics: 3,148 employees.",
+          "via": "search",
+          "end_offset": 150,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 75000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://techcurrent.test/2025/04/halvorsen-robotics-eyes-new-markets",
+          "excerpt": "Investors have put US$75 million of investment into Halvorsen Robotics so far.",
+          "via": "search",
+          "end_offset": 182,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "founded_year",
+      "claimed_value": 2019,
+      "url": "https://companies-register.test/entity/84134936",
+      "excerpt": "Halvorsen Robotics was incorporated in 2019.",
+      "asserted": true,
+      "excerpt_supports": 2019,
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 14
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Halvorsen Robotics AS",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://halvorsen-robotics.test/company",
+          "excerpt": "Halvorsen Robotics trades under the registered name Halvorsen Robotics AS in all of its markets.",
+          "via": "search",
+          "end_offset": 273,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/84134936/officers",
+          "excerpt": "The register records Halvorsen Robotics AS as the registered name of the company trading as Halvorsen Robotics.",
+          "via": "search",
+          "end_offset": 172,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Utrecht",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/halvorsen-robotics",
+          "excerpt": "Halvorsen Robotics is headquartered in Utrecht.",
+          "via": "search",
+          "end_offset": 94,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Valencia",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://halvorsen-robotics.test/company",
+          "excerpt": "Based in Valencia, Halvorsen Robotics serves customers across the region.",
+          "via": "search",
+          "end_offset": 176,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Marcus Abbott",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://halvorsen-robotics.test/leadership",
+          "excerpt": "Halvorsen Robotics is led by chief executive Marcus Abbott.",
+          "via": "search",
+          "end_offset": 114,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://metroherald.test/2026/03/halvorsen-robotics-names-new-chief-executive",
+          "excerpt": "Marcus Abbott took over as chief executive of Halvorsen Robotics this month.",
+          "via": "search",
+          "end_offset": 124,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2019,
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/84134936",
+          "excerpt": "Halvorsen Robotics was incorporated in 2019.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "1001-5000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/halvorsen-robotics",
+          "excerpt": "Estimated staff at Halvorsen Robotics: 3,148 employees.",
+          "via": "search",
+          "end_offset": 150,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 75000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://techcurrent.test/2025/04/halvorsen-robotics-eyes-new-markets",
+          "excerpt": "Investors have put US$75 million of investment into Halvorsen Robotics so far.",
+          "via": "search",
+          "end_offset": 182,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "founded_year",
+      "claimed_value": 2019,
+      "url": "https://companies-register.test/entity/84134936",
+      "excerpt": "Halvorsen Robotics was incorporated in 2019.",
+      "asserted": true,
+      "excerpt_supports": 2019,
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 15
+   }
+  },
+  "larkspur-health.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Larkspur Health B.V.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://larkspur-health.test/about",
+          "excerpt": "Larkspur Health trades through its registered company, Larkspur Health B.V., which issues every invoice.",
+          "via": "search",
+          "end_offset": 176,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/28330914/officers",
+          "excerpt": "The register records Larkspur Health B.V. as the registered name of the company trading as Larkspur Health.",
+          "via": "search",
+          "end_offset": 161,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Austin",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://larkspur-health.test/about",
+          "excerpt": "Larkspur Health is based in Austin.",
+          "via": "search",
+          "end_offset": 212,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Plzen",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/larkspur-health",
+          "excerpt": "Larkspur Health is headquartered in Plzen.",
+          "via": "search",
+          "end_offset": 96,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Amara Iyer",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/28330914",
+          "excerpt": "Amara Iyer is recorded as chief executive and director of Larkspur Health.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2018,
+        "research_only": false,
+        "needs_full_text": true,
+        "evidence": [
+         {
+          "url": "https://larkspur-health.test/about",
+          "excerpt": "Larkspur Health was established in 2018 as a two-person project.",
+          "via": "search",
+          "end_offset": 324,
+          "in_lite_snippet": false
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": true
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "501-1000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pressline.test/2025/04/larkspur-health-bets-on-remote-physiotherapy-apps",
+          "excerpt": "Larkspur Health employs about 742 people.",
+          "via": "search",
+          "end_offset": 41,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://the-ledger-post.test/2025/04/larkspur-health-bets-on-remote-physiotherapy-apps",
+          "excerpt": "Larkspur Health employs about 742 people.",
+          "via": "search",
+          "end_offset": 41,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 28000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://eveningpost.test/2025/08/larkspur-health-eyes-new-markets",
+          "excerpt": "Larkspur Health has raised US$28 million from investors to date.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://weekendpost.test/2025/04/inside-the-rise-of-larkspur-health",
+          "excerpt": "Larkspur Health has raised US$28 million in total equity funding.",
+          "via": "search",
+          "end_offset": 142,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "ceo",
+      "claimed_value": "Amara Iyer",
+      "url": "https://companies-register.test/entity/28330914",
+      "excerpt": "Amara Iyer is recorded as chief executive and director of Larkspur Health.",
+      "asserted": true,
+      "excerpt_supports": "Amara Iyer",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 18
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Larkspur Health B.V.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://larkspur-health.test/about",
+          "excerpt": "Larkspur Health trades through its registered company, Larkspur Health B.V., which issues every invoice.",
+          "via": "search",
+          "end_offset": 176,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/28330914/officers",
+          "excerpt": "The register records Larkspur Health B.V. as the registered name of the company trading as Larkspur Health.",
+          "via": "search",
+          "end_offset": 161,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Austin",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://larkspur-health.test/about",
+          "excerpt": "Larkspur Health is based in Austin.",
+          "via": "search",
+          "end_offset": 212,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Plzen",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/larkspur-health",
+          "excerpt": "Larkspur Health is headquartered in Plzen.",
+          "via": "search",
+          "end_offset": 96,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Amara Iyer",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/28330914",
+          "excerpt": "Amara Iyer is recorded as chief executive and director of Larkspur Health.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2018,
+        "research_only": false,
+        "needs_full_text": true,
+        "evidence": [
+         {
+          "url": "https://larkspur-health.test/about",
+          "excerpt": "Larkspur Health was established in 2018 as a two-person project.",
+          "via": "search",
+          "end_offset": 324,
+          "in_lite_snippet": false
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": true
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "501-1000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pressline.test/2025/04/larkspur-health-bets-on-remote-physiotherapy-apps",
+          "excerpt": "Larkspur Health employs about 742 people.",
+          "via": "search",
+          "end_offset": 41,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://the-ledger-post.test/2025/04/larkspur-health-bets-on-remote-physiotherapy-apps",
+          "excerpt": "Larkspur Health employs about 742 people.",
+          "via": "search",
+          "end_offset": 41,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 28000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://eveningpost.test/2025/08/larkspur-health-eyes-new-markets",
+          "excerpt": "Larkspur Health has raised US$28 million from investors to date.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://weekendpost.test/2025/04/inside-the-rise-of-larkspur-health",
+          "excerpt": "Larkspur Health has raised US$28 million in total equity funding.",
+          "via": "search",
+          "end_offset": 142,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "ceo",
+      "claimed_value": "Amara Iyer",
+      "url": "https://companies-register.test/entity/28330914",
+      "excerpt": "Amara Iyer is recorded as chief executive and director of Larkspur Health.",
+      "asserted": true,
+      "excerpt_supports": "Amara Iyer",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 19
+   }
+  },
+  "mosaic-freight.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Mosaic Freight Pty Ltd",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://mosaic-freight.test/company",
+          "excerpt": "Mosaic Freight Pty Ltd is listed as the legal entity for Mosaic Freight.",
+          "via": "search",
+          "end_offset": 150,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Brno",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/mosaic-freight",
+          "excerpt": "Mosaic Freight is headquartered in Brno.",
+          "via": "search",
+          "end_offset": 145,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://mosaic-freight.test/company",
+          "excerpt": "Mosaic Freight has its head office in Brno, where most of its engineers sit.",
+          "via": "search",
+          "end_offset": 227,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Leila Moreau",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://mosaic-freight.test/team",
+          "excerpt": "Mosaic Freight chief executive Leila Moreau oversees a leadership group of six.",
+          "via": "search",
+          "end_offset": 159,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2017,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/mosaic-freight",
+          "excerpt": "Mosaic Freight was established in 2017.",
+          "via": "search",
+          "end_offset": 185,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://mosaic-freight.test/company",
+          "excerpt": "Mosaic Freight was established in 2017 as a two-person project.",
+          "via": "search",
+          "end_offset": 291,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "201-500",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/mosaic-freight",
+          "excerpt": "Estimated staff at Mosaic Freight: 224 employees.",
+          "via": "search",
+          "end_offset": 104,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 27000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2026/01/mosaic-freight-bets-on-freight-load-matching-software",
+          "excerpt": "Mosaic Freight has raised $27M in total equity funding.",
+          "via": "search",
+          "end_offset": 126,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": 30000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://businessbeat.test/2025/06/mosaic-freight-widens-its-reach",
+          "excerpt": "All told, Mosaic Freight has raised $30 million since launch.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 12
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Mosaic Freight Pty Ltd",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://mosaic-freight.test/company",
+          "excerpt": "Mosaic Freight Pty Ltd is listed as the legal entity for Mosaic Freight.",
+          "via": "search",
+          "end_offset": 150,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Brno",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/mosaic-freight",
+          "excerpt": "Mosaic Freight is headquartered in Brno.",
+          "via": "search",
+          "end_offset": 137,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://mosaic-freight.test/company",
+          "excerpt": "Mosaic Freight has its head office in Brno, where most of its engineers sit.",
+          "via": "search",
+          "end_offset": 227,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Leila Moreau",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://mosaic-freight.test/team",
+          "excerpt": "Mosaic Freight chief executive Leila Moreau oversees a leadership group of six.",
+          "via": "search",
+          "end_offset": 159,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2017,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/mosaic-freight",
+          "excerpt": "Mosaic Freight was established in 2017.",
+          "via": "search",
+          "end_offset": 177,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://mosaic-freight.test/company",
+          "excerpt": "Mosaic Freight was established in 2017 as a two-person project.",
+          "via": "search",
+          "end_offset": 291,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "11-50",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/mosaic-freight",
+          "excerpt": "Mosaic Freight reports a headcount of 47.",
+          "via": "search",
+          "end_offset": 96,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 27000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2026/01/mosaic-freight-bets-on-freight-load-matching-software",
+          "excerpt": "Mosaic Freight has raised $27M in total equity funding.",
+          "via": "search",
+          "end_offset": 126,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": 30000000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://businessbeat.test/2025/06/mosaic-freight-widens-its-reach",
+          "excerpt": "All told, Mosaic Freight has raised $30 million since launch.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 12
+   }
+  },
+  "ostrava-mobility.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ostrava Mobility Holdings s.r.o.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility.test/company",
+          "excerpt": "The registered name of Ostrava Mobility is Ostrava Mobility Holdings s.r.o., and that name is on every contract.",
+          "via": "search",
+          "end_offset": 184,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Ostrava Mobility s.r.o.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/ostrava-mobility",
+          "excerpt": "Ostrava Mobility s.r.o. is the registered company behind the Ostrava Mobility brand.",
+          "via": "search",
+          "end_offset": 183,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Dayton",
+        "research_only": false,
+        "needs_full_text": true,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility.test/company",
+          "excerpt": "Based in Dayton, Ostrava Mobility serves customers across the region.",
+          "via": "search",
+          "end_offset": 301,
+          "in_lite_snippet": false
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": true
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Elena Brennan",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility-group.test/about-us",
+          "excerpt": "Elena Brennan serves as CEO of Ostrava Mobility.",
+          "via": "search",
+          "end_offset": 124,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Leila Varga",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility.test/team",
+          "excerpt": "Leila Varga is the chief executive of Ostrava Mobility.",
+          "via": "search",
+          "end_offset": 108,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2019,
+        "research_only": false,
+        "needs_full_text": true,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility.test/company",
+          "excerpt": "Ostrava Mobility has been operating since it was founded in 2019.",
+          "via": "search",
+          "end_offset": 367,
+          "in_lite_snippet": false
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": true
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "1001-5000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/ostrava-mobility",
+          "excerpt": "Estimated staff at Ostrava Mobility: 4,084 employees.",
+          "via": "search",
+          "end_offset": 98,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 71500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://harbourdaily.test/2025/04/ostrava-mobility-bets-on-shared-cargo-e-bikes",
+          "excerpt": "Ostrava Mobility has raised $71.5M in total equity funding.",
+          "via": "search",
+          "end_offset": 154,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 18
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ostrava Mobility Holdings s.r.o.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility.test/company",
+          "excerpt": "The registered name of Ostrava Mobility is Ostrava Mobility Holdings s.r.o., and that name is on every contract.",
+          "via": "search",
+          "end_offset": 184,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Ostrava Mobility s.r.o.",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/ostrava-mobility",
+          "excerpt": "Ostrava Mobility s.r.o. is the registered company behind the Ostrava Mobility brand.",
+          "via": "search",
+          "end_offset": 183,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Dayton",
+        "research_only": false,
+        "needs_full_text": true,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility.test/company",
+          "excerpt": "Based in Dayton, Ostrava Mobility serves customers across the region.",
+          "via": "search",
+          "end_offset": 301,
+          "in_lite_snippet": false
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": true
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Elena Brennan",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility-group.test/about-us",
+          "excerpt": "Elena Brennan serves as CEO of Ostrava Mobility.",
+          "via": "search",
+          "end_offset": 124,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Leila Varga",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility.test/team",
+          "excerpt": "Leila Varga is the chief executive of Ostrava Mobility.",
+          "via": "search",
+          "end_offset": 108,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2019,
+        "research_only": false,
+        "needs_full_text": true,
+        "evidence": [
+         {
+          "url": "https://ostrava-mobility.test/company",
+          "excerpt": "Ostrava Mobility has been operating since it was founded in 2019.",
+          "via": "search",
+          "end_offset": 367,
+          "in_lite_snippet": false
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": true
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "1001-5000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/ostrava-mobility",
+          "excerpt": "Estimated staff at Ostrava Mobility: 4,084 employees.",
+          "via": "search",
+          "end_offset": 98,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 71500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://harbourdaily.test/2025/04/ostrava-mobility-bets-on-shared-cargo-e-bikes",
+          "excerpt": "Ostrava Mobility has raised $71.5M in total equity funding.",
+          "via": "search",
+          "end_offset": 154,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": 76500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://the-ledger-post.test/2026/03/ostrava-mobility-eyes-new-markets",
+          "excerpt": "Total funding for Ostrava Mobility now stands at US$76.5 million.",
+          "via": "search",
+          "end_offset": 137,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 19
+   }
+  },
+  "pemberton-analytics.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Pemberton Analytics LLC",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pemberton-analytics.test/company",
+          "excerpt": "The registered name of Pemberton Analytics is Pemberton Analytics LLC, and that name is on every contract.",
+          "via": "search",
+          "end_offset": 270,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Galway",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pemberton-analytics.test/company",
+          "excerpt": "Based in Galway, Pemberton Analytics serves customers across the region.",
+          "via": "search",
+          "end_offset": 163,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Nadia Varga",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pemberton-analytics.test/leadership",
+          "excerpt": "Nadia Varga is the chief executive of Pemberton Analytics.",
+          "via": "search",
+          "end_offset": 143,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Priya Mensah",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://techcurrent.test/2025/05/pemberton-analytics-bets-on-shelf-level-demand-forecasts",
+          "excerpt": "\"Our customers asked for this,\" said Pemberton Analytics CEO Priya Mensah.",
+          "via": "search",
+          "end_offset": 165,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2011,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/pemberton-analytics",
+          "excerpt": "Year established for Pemberton Analytics is 2011.",
+          "via": "search",
+          "end_offset": 109,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "501-1000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/pemberton-analytics",
+          "excerpt": "Pemberton Analytics has 669 employees on record.",
+          "via": "search",
+          "end_offset": 158,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 83000000,
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://businessbeat.test/2026/01/pemberton-analytics-profile",
+          "excerpt": "Pemberton Analytics has raised $83M in total equity funding.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "funding_total",
+      "claimed_value": 83000000,
+      "url": "https://businessbeat.test/2026/01/pemberton-analytics-profile",
+      "excerpt": "Pemberton Analytics has raised $83M in total equity funding.",
+      "asserted": true,
+      "excerpt_supports": 83000000,
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 12
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Pemberton Analytics LLC",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pemberton-analytics.test/company",
+          "excerpt": "The registered name of Pemberton Analytics is Pemberton Analytics LLC, and that name is on every contract.",
+          "via": "search",
+          "end_offset": 280,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Leeds",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pemberton-analytics.test/company",
+          "excerpt": "Pemberton Analytics has its head office in Leeds, where most of its engineers sit.",
+          "via": "search",
+          "end_offset": 173,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Nadia Varga",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pemberton-analytics.test/leadership",
+          "excerpt": "Nadia Varga is the chief executive of Pemberton Analytics.",
+          "via": "search",
+          "end_offset": 143,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "Priya Mensah",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://techcurrent.test/2025/05/pemberton-analytics-bets-on-shelf-level-demand-forecasts",
+          "excerpt": "\"Our customers asked for this,\" said Pemberton Analytics CEO Priya Mensah.",
+          "via": "search",
+          "end_offset": 165,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2011,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/pemberton-analytics",
+          "excerpt": "Year established for Pemberton Analytics is 2011.",
+          "via": "search",
+          "end_offset": 109,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "501-1000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/pemberton-analytics",
+          "excerpt": "Pemberton Analytics has 669 employees on record.",
+          "via": "search",
+          "end_offset": 158,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 83000000,
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://businessbeat.test/2026/01/pemberton-analytics-profile",
+          "excerpt": "Pemberton Analytics has raised $83M in total equity funding.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "funding_total",
+      "claimed_value": 83000000,
+      "url": "https://businessbeat.test/2026/01/pemberton-analytics-profile",
+      "excerpt": "Pemberton Analytics has raised $83M in total equity funding.",
+      "asserted": true,
+      "excerpt_supports": 83000000,
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 12
+   }
+  },
+  "quillmate.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Quillmate Ltd",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://quillmate.test/about",
+          "excerpt": "The registered name of Quillmate is Quillmate Ltd, and that name is on every contract.",
+          "via": "search",
+          "end_offset": 151,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/35771382/officers",
+          "excerpt": "Quillmate Ltd is the registered name entered under number 35771382.",
+          "via": "search",
+          "end_offset": 115,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Brno",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://quillmate.test/about",
+          "excerpt": "Quillmate has its head office in Brno, where most of its engineers sit.",
+          "via": "search",
+          "end_offset": 223,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "unknown",
+      "values": [],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2013,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/quillmate",
+          "excerpt": "Quillmate was established in 2013.",
+          "via": "search",
+          "end_offset": 82,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "201-500",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://quillmate.test/careers",
+          "excerpt": "Quillmate has a team of roughly 416 employees.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 28500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pressline.test/2025/06/quillmate-eyes-new-markets",
+          "excerpt": "Investors have put $28.5 million of investment into Quillmate so far.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://harbourdaily.test/2025/06/quillmate-eyes-new-markets",
+          "excerpt": "Investors have put $28.5 million of investment into Quillmate so far.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://businessbeat.test/2025/06/quillmate-eyes-new-markets",
+          "excerpt": "Investors have put $28.5 million of investment into Quillmate so far.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "ceo",
+      "claimed_value": "Nadia Lindqvist",
+      "url": "https://the-ledger-post.test/2025/06/inside-the-rise-of-quillmate",
+      "excerpt": "Quillmate hired Nadia Lindqvist to lead its sales team in Europe.",
+      "asserted": false,
+      "excerpt_supports": null,
+      "page_searchable": true,
+      "excerpt_is_whole_sentence_of_page": true
+     },
+     {
+      "field": "headcount_range",
+      "claimed_value": "201-500",
+      "url": "https://quillmate.test/careers",
+      "excerpt": "Quillmate has a team of roughly 416 employees.",
+      "asserted": true,
+      "excerpt_supports": "201-500",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 16
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Quillmate Ltd",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://quillmate.test/about",
+          "excerpt": "The registered name of Quillmate is Quillmate Ltd, and that name is on every contract.",
+          "via": "search",
+          "end_offset": 151,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/35771382/officers",
+          "excerpt": "Quillmate Ltd is the registered name entered under number 35771382.",
+          "via": "search",
+          "end_offset": 115,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Brno",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://quillmate.test/about",
+          "excerpt": "Quillmate has its head office in Brno, where most of its engineers sit.",
+          "via": "search",
+          "end_offset": 223,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "unknown",
+      "values": [],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2013,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/quillmate",
+          "excerpt": "Quillmate was established in 2013.",
+          "via": "search",
+          "end_offset": 82,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://metroherald.test/2026/03/quillmate-widens-its-reach",
+          "excerpt": "Quillmate was established in 2013 as a two-person project.",
+          "via": "search",
+          "end_offset": 127,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "201-500",
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://quillmate.test/careers",
+          "excerpt": "Quillmate has a team of roughly 416 employees.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 28500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pressline.test/2025/06/quillmate-eyes-new-markets",
+          "excerpt": "Investors have put $28.5 million of investment into Quillmate so far.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://harbourdaily.test/2025/06/quillmate-eyes-new-markets",
+          "excerpt": "Investors have put $28.5 million of investment into Quillmate so far.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://businessbeat.test/2025/06/quillmate-eyes-new-markets",
+          "excerpt": "Investors have put $28.5 million of investment into Quillmate so far.",
+          "via": "search",
+          "end_offset": 153,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "ceo",
+      "claimed_value": "Nadia Lindqvist",
+      "url": "https://the-ledger-post.test/2025/06/inside-the-rise-of-quillmate",
+      "excerpt": "Quillmate hired Nadia Lindqvist to lead its sales team in Europe.",
+      "asserted": false,
+      "excerpt_supports": null,
+      "page_searchable": true,
+      "excerpt_is_whole_sentence_of_page": true
+     },
+     {
+      "field": "headcount_range",
+      "claimed_value": "201-500",
+      "url": "https://quillmate.test/careers",
+      "excerpt": "Quillmate has a team of roughly 416 employees.",
+      "asserted": true,
+      "excerpt_supports": "201-500",
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 17
+   }
+  },
+  "tidemark-energy.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Tidemark Energy GmbH",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://tidemark-energy.test/about",
+          "excerpt": "Tidemark Energy trades under the registered name Tidemark Energy GmbH in all of its markets.",
+          "via": "search",
+          "end_offset": 165,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Freiburg",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://tidemark-energy.test/about",
+          "excerpt": "Tidemark Energy is headquartered in Freiburg.",
+          "via": "search",
+          "end_offset": 211,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Priya Haddad",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pressline.test/2025/06/inside-the-rise-of-tidemark-energy",
+          "excerpt": "\"Our customers asked for this,\" said Tidemark Energy CEO Priya Haddad.",
+          "via": "search",
+          "end_offset": 142,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://tidemark-energy.test/leadership",
+          "excerpt": "Priya Haddad is the chief executive of Tidemark Energy.",
+          "via": "search",
+          "end_offset": 134,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://metroherald.test/2025/06/inside-the-rise-of-tidemark-energy",
+          "excerpt": "\"Our customers asked for this,\" said Tidemark Energy CEO Priya Haddad.",
+          "via": "search",
+          "end_offset": 142,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://harbourdaily.test/2025/06/inside-the-rise-of-tidemark-energy",
+          "excerpt": "\"Our customers asked for this,\" said Tidemark Energy CEO Priya Haddad.",
+          "via": "search",
+          "end_offset": 142,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2018,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/tidemark-energy",
+          "excerpt": "Tidemark Energy was established in 2018.",
+          "via": "search",
+          "end_offset": 84,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "201-500",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/tidemark-energy",
+          "excerpt": "Estimated staff at Tidemark Energy: 276 employees.",
+          "via": "search",
+          "end_offset": 50,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "501-1000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://tidemark-energy.test/news/tidemark-energy-widens-its-reach",
+          "excerpt": "Tidemark Energy has a team of roughly 630 employees.",
+          "via": "search",
+          "end_offset": 52,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 11500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://techcurrent.test/2025/12/tidemark-energy-eyes-new-markets",
+          "excerpt": "Total funding for Tidemark Energy now stands at $11.5M.",
+          "via": "search",
+          "end_offset": 125,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 21
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Tidemark Energy GmbH",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://tidemark-energy.test/about",
+          "excerpt": "Tidemark Energy trades under the registered name Tidemark Energy GmbH in all of its markets.",
+          "via": "search",
+          "end_offset": 165,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Freiburg",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://tidemark-energy.test/about",
+          "excerpt": "Tidemark Energy is headquartered in Freiburg.",
+          "via": "search",
+          "end_offset": 211,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Priya Haddad",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://pressline.test/2025/06/inside-the-rise-of-tidemark-energy",
+          "excerpt": "\"Our customers asked for this,\" said Tidemark Energy CEO Priya Haddad.",
+          "via": "search",
+          "end_offset": 142,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://tidemark-energy.test/leadership",
+          "excerpt": "Priya Haddad is the chief executive of Tidemark Energy.",
+          "via": "search",
+          "end_offset": 134,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://metroherald.test/2025/06/inside-the-rise-of-tidemark-energy",
+          "excerpt": "\"Our customers asked for this,\" said Tidemark Energy CEO Priya Haddad.",
+          "via": "search",
+          "end_offset": 142,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://harbourdaily.test/2025/06/inside-the-rise-of-tidemark-energy",
+          "excerpt": "\"Our customers asked for this,\" said Tidemark Energy CEO Priya Haddad.",
+          "via": "search",
+          "end_offset": 142,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2017,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/tidemark-energy",
+          "excerpt": "Year established for Tidemark Energy is 2017.",
+          "via": "search",
+          "end_offset": 89,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "201-500",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companyfile.test/companies/tidemark-energy",
+          "excerpt": "Estimated staff at Tidemark Energy: 276 employees.",
+          "via": "search",
+          "end_offset": 50,
+          "in_lite_snippet": true
+         }
+        ]
+       },
+       {
+        "value": "501-1000",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://tidemark-energy.test/news/tidemark-energy-widens-its-reach",
+          "excerpt": "Tidemark Energy has a team of roughly 630 employees.",
+          "via": "search",
+          "end_offset": 52,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 11500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://techcurrent.test/2025/12/tidemark-energy-eyes-new-markets",
+          "excerpt": "Total funding for Tidemark Energy now stands at $11.5M.",
+          "via": "search",
+          "end_offset": 125,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 22
+   }
+  },
+  "windrush-bakery.test": {
+   "0": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Windrush Bakery Ltd",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://windrush-bakery.test/about",
+          "excerpt": "Windrush Bakery trades through its registered company, Windrush Bakery Ltd, which issues every invoice.",
+          "via": "search",
+          "end_offset": 160,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/11933459/officers",
+          "excerpt": "Windrush Bakery Ltd is the registered name entered under number 11933459.",
+          "via": "search",
+          "end_offset": 127,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Stavanger",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://windrush-bakery.test/about",
+          "excerpt": "Windrush Bakery has its head office in Stavanger, where most of its engineers sit.",
+          "via": "search",
+          "end_offset": 243,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://startupindex.test/companies/windrush-bakery",
+          "excerpt": "The Windrush Bakery team works from its headquarters in Stavanger.",
+          "via": "search",
+          "end_offset": 110,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ingrid Dalton",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://windrush-bakery.test/team",
+          "excerpt": "Windrush Bakery chief executive Ingrid Dalton oversees a leadership group of six.",
+          "via": "search",
+          "end_offset": 133,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://metroherald.test/2025/04/windrush-bakery-eyes-new-markets",
+          "excerpt": "\"We are building sourdough loaves for the long run,\" said Ingrid Dalton, chief executive of Windrush Bakery.",
+          "via": "search",
+          "end_offset": 183,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2008,
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/11933459",
+          "excerpt": "Windrush Bakery was incorporated in 2008.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "51-200",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/windrush-bakery",
+          "excerpt": "Windrush Bakery has 103 employees on record.",
+          "via": "search",
+          "end_offset": 155,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 53500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2025/04/windrush-bakery-eyes-new-markets",
+          "excerpt": "All told, Windrush Bakery has raised $53.5 million since launch.",
+          "via": "search",
+          "end_offset": 248,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "founded_year",
+      "claimed_value": 2008,
+      "url": "https://companies-register.test/entity/11933459",
+      "excerpt": "Windrush Bakery was incorporated in 2008.",
+      "asserted": true,
+      "excerpt_supports": 2008,
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 14
+   },
+   "1": {
+    "fields": {
+     "legal_name": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Windrush Bakery Ltd",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://windrush-bakery.test/about",
+          "excerpt": "Windrush Bakery trades through its registered company, Windrush Bakery Ltd, which issues every invoice.",
+          "via": "search",
+          "end_offset": 160,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://companies-register.test/entity/11933459/officers",
+          "excerpt": "Windrush Bakery Ltd is the registered name entered under number 11933459.",
+          "via": "search",
+          "end_offset": 127,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "hq_city": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Stavanger",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://windrush-bakery.test/about",
+          "excerpt": "Windrush Bakery has its head office in Stavanger, where most of its engineers sit.",
+          "via": "search",
+          "end_offset": 243,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://startupindex.test/companies/windrush-bakery",
+          "excerpt": "The Windrush Bakery team works from its headquarters in Stavanger.",
+          "via": "search",
+          "end_offset": 110,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "ceo": {
+      "status": "known",
+      "values": [
+       {
+        "value": "Ingrid Dalton",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://windrush-bakery.test/team",
+          "excerpt": "Windrush Bakery chief executive Ingrid Dalton oversees a leadership group of six.",
+          "via": "search",
+          "end_offset": 133,
+          "in_lite_snippet": true
+         },
+         {
+          "url": "https://metroherald.test/2025/04/windrush-bakery-eyes-new-markets",
+          "excerpt": "\"We are building sourdough loaves for the long run,\" said Ingrid Dalton, chief executive of Windrush Bakery.",
+          "via": "search",
+          "end_offset": 183,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "founded_year": {
+      "status": "known",
+      "values": [
+       {
+        "value": 2008,
+        "research_only": true,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://companies-register.test/entity/11933459",
+          "excerpt": "Windrush Bakery was incorporated in 2008.",
+          "via": "research"
+         }
+        ]
+       }
+      ],
+      "research_only": true,
+      "needs_full_text": false
+     },
+     "headcount_range": {
+      "status": "known",
+      "values": [
+       {
+        "value": "51-200",
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://startupindex.test/companies/windrush-bakery",
+          "excerpt": "Windrush Bakery has 103 employees on record.",
+          "via": "search",
+          "end_offset": 155,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     },
+     "funding_total": {
+      "status": "known",
+      "values": [
+       {
+        "value": 53500000,
+        "research_only": false,
+        "needs_full_text": false,
+        "evidence": [
+         {
+          "url": "https://metroherald.test/2025/04/windrush-bakery-eyes-new-markets",
+          "excerpt": "All told, Windrush Bakery has raised $53.5 million since launch.",
+          "via": "search",
+          "end_offset": 248,
+          "in_lite_snippet": true
+         }
+        ]
+       }
+      ],
+      "research_only": false,
+      "needs_full_text": false
+     }
+    },
+    "research_claims": [
+     {
+      "field": "founded_year",
+      "claimed_value": 2008,
+      "url": "https://companies-register.test/entity/11933459",
+      "excerpt": "Windrush Bakery was incorporated in 2008.",
+      "asserted": true,
+      "excerpt_supports": 2008,
+      "page_searchable": false,
+      "excerpt_is_whole_sentence_of_page": true
+     }
+    ],
+    "supporting_sentences_over_500_chars": [],
+    "searchable_pages": 14
+   }
+  }
+ }
+}
