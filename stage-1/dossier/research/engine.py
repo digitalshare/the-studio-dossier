@@ -3,15 +3,17 @@
 A build stops as soon as every field has a supporting excerpt, and otherwise climbs from
 the cheapest reads to the dearest (costs from spec §9):
 
-1. The one search whose query is exactly the domain (mandatory; lite, 1 unit), and at the
-   same time one lite search naming the company and every field's key word or, on a
-   refresh, a re-read of the URLs the last ready build cited (ruling R-02).
+1. The one search whose query is exactly the domain (mandatory; lite, 1 unit). On a first
+   build, at the same time, one lite search naming the company and every field's key
+   word. On a refresh, then, a re-read of one cited URL per field the domain search left
+   unsupported (ruling R-02b; at once with the search when the provider is slow).
 2. One lite search naming the company and each still-unsupported field's phrases.
 3. The full text (extract, 1 unit) of the best-ranked unread page for each such field.
 4. One Nimble research run asking all six fields (25 units).
 5. For fields still unsupported: further searches (by domain, by name, then phrase by
-   phrase), and the full text of every page about the company that any search returned,
-   so that a field left unknown had all its evidence read.
+   phrase, each field stopping after two answered searches once a search adds no unread
+   page), and the full text of every unread page any search returned, so that a field
+   left unknown had its evidence read.
 
 Only pages that a search of this build returned (and on a refresh, the URLs the last
 ready build cited) and research claims are evidence (spec §4).
