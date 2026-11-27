@@ -1,0 +1,165 @@
+"""Economy meter: build and refresh every sample company, one at a time, against the mock.
+
+"Correct" for a field, decided by appendixa.py (not by the service, not by the tests):
+  * the evidence is every whole sentence of every searchable corpus page in the epoch, plus
+    each nimble research claim whose excerpt supports the claimed value;
+  * evidence supports some value  -> correct = known AND value among them AND every citation
+    acceptable (appendixa.citation_problems);
+  * evidence supports no value    -> correct = unknown with no citations.
+"correct known" (the economy denominator reported first) counts only the first kind.
+Every build must also satisfy: log units == spent_units delta, <= 80 units, exactly one
+successful search whose query is the domain, and reads make no provider call.
+
+    python meter.py [--service URL] [--mock URL] [--weather] [--epoch N] [--json OUT]
+Exit status 1 when any rule above is broken or any field is not correct.
+"""
+import json
+import sys
+import time
+
+from appendixa import FIELDS, Corpus, citation_problems
+from common import Mock, Service, args_parser, kinds
+
+
+def judge(corpus, body, domain, calls, epoch):
+    evidence = corpus.evidence(domain, epoch)
+    rows, problems = {}, []
+    if set(body["fields"]) != set(FIELDS):
+        problems.append(f"fields are {sorted(body['fields'])}")
+    for f in FIELDS:
+        got = body["fields"].get(f, {})
+        value, cites = got.get("value"), got.get("citations")
+        bad = []
+        if got.get("status") != ("unknown" if value is None else "known"):
+            bad.append(f"status {got.get('status')!r} with value {value!r}")
+        if value is None:
+            if cites != []:
+                bad.append(f"unknown with citations {cites}")
+            if evidence[f]:
+                bad.append(f"MISSED: evidence supports {list(evidence[f])}")
+        else:
+            if not cites:
+                bad.append("known without citation")
+            if value not in evidence[f] or (f in ("founded_year", "funding_total")
+                                             and type(value) is not int):
+                bad.append(f"WRONG: {value!r} not among supported {list(evidence[f])}")
+            for cite in cites or []:
+                for p in citation_problems(corpus, calls, domain, f, value, cite, (epoch,)):
+                    bad.append(f"CITATION {cite.get('url')} {cite.get('excerpt')!r}: {p}")
+        rows[f] = {"value": value, "cites": len(cites or []), "correct": not bad,
+                   "known": value is not None, "problems": bad}
+        problems += [f"{f}: {b}" for b in bad]
+    return rows, problems
+
+
+def run_pass(name, svc, mock, token, corpus, a, history):
+    results = []
+    for domain in sorted(corpus.companies):
+        mock.reset(a.epoch)
+        if a.weather:
+            mock.weather(True)
+        before = 0 if name == "build" else svc.dossier(token, domain)["spent_units"]
+        started = time.monotonic()
+        r = svc.create(token, domain) if name == "build" else svc.refresh(token, domain)
+        assert r.status_code == 202, f"{name} {domain}: {r.status_code} {r.text}"
+        body = svc.settle(token, domain, a.wait)
+        seconds = time.monotonic() - started
+        calls = mock.log()
+        history.extend(calls)
+        svc.dossier(token, domain)
+        svc.get("/dossiers", token)
+        time.sleep(a.quiet)
+        late = mock.log()[len(calls):]
+        units = sum(c["cost"] for c in calls)
+        # citations may only come from what a provider served to this service since its reset
+        rows, problems = judge(corpus, body, domain, history, a.epoch)
+        if body["state"] != "ready":
+            problems.append(f"state {body['state']}")
+        if units != body["spent_units"] - before:
+            problems.append(f"spent_units delta {body['spent_units'] - before} != log {units}")
+        if units > 80:
+            problems.append(f"budget: {units} units")
+        exact = {}
+        for c in calls:
+            if c["method"] == "search" and c["status"] == 200 and c["query"] == domain:
+                exact[c["provider"]] = exact.get(c["provider"], 0) + 1
+        if sum(exact.values()) != 1:
+            problems.append(f"successful searches with query == domain: {exact}")
+        if late:
+            problems.append(f"provider calls after the build ended / on reads: {late}")
+        if not a.weather and seconds > 10:
+            problems.append(f"build took {seconds:.1f}s")
+        results.append({"domain": domain, "units": units, "seconds": round(seconds, 2),
+                        "state": body["state"], "kinds": kinds(calls), "fields": rows,
+                        "problems": problems,
+                        "calls": [{k: c[k] for k in ("provider", "method", "depth", "query",
+                                                     "urls", "fields", "cost", "status")}
+                                  for c in calls]})
+    return results
+
+
+def report(name, results):
+    print(f"\n== {name} pass ==")
+    totals = {}
+    for r in results:
+        known = sum(f["known"] for f in r["fields"].values())
+        ok_known = sum(f["known"] and f["correct"] for f in r["fields"].values())
+        ok = sum(f["correct"] for f in r["fields"].values())
+        cites = sum(f["cites"] for f in r["fields"].values())
+        print(f"{r['domain']:26} {r['state']:7} units={r['units']:3} {r['seconds']:5.1f}s "
+              f"known={known} correct_known={ok_known} correct={ok}/6 citations={cites} "
+              + " ".join(f"{k}:{n}x={u}u" + (f"({e} err)" if e else "")
+                         for k, (n, u, e) in sorted(r["kinds"].items())))
+        for p in r["problems"]:
+            print(f"    PROBLEM {p}")
+        for k, (n, u, e) in r["kinds"].items():
+            t = totals.setdefault(k, [0, 0, 0])
+            t[0] += n
+            t[1] += u
+            t[2] += e
+    units = sum(r["units"] for r in results)
+    ok_known = sum(f["known"] and f["correct"] for r in results for f in r["fields"].values())
+    ok = sum(f["correct"] for r in results for f in r["fields"].values())
+    nprob = sum(len(r["problems"]) for r in results)
+    print(f"TOTAL units={units} builds={len(results)} units/build={units / len(results):.1f} "
+          f"max/build={max(r['units'] for r in results)}")
+    print(f"TOTAL correct_known={ok_known} correct={ok}/{6 * len(results)} "
+          f"units/correct_known={units / ok_known if ok_known else float('inf'):.2f} "
+          f"units/correct={units / ok if ok else float('inf'):.2f} problems={nprob}")
+    print("by call kind (calls, units, non-200):")
+    for k, (n, u, e) in sorted(totals.items(), key=lambda kv: -kv[1][1]):
+        print(f"  {k:28} {n:4} {u:5} {e}")
+    return {"units": units, "correct_known": ok_known, "correct": ok, "problems": nprob,
+            "kinds": totals}
+
+
+def main():
+    p = args_parser(__doc__)
+    p.add_argument("--weather", action="store_true")
+    p.add_argument("--epoch", type=int, default=0)
+    p.add_argument("--wait", type=float, default=120)
+    p.add_argument("--quiet", type=float, default=0.5, help="seconds watched for late calls")
+    p.add_argument("--no-refresh", action="store_true")
+    p.add_argument("--json", help="write full results here (must not exist)")
+    a = p.parse_args()
+    corpus, svc, mock = Corpus(a.corpus), Service(a.service), Mock(a.mock, a.token)
+    svc.reset()
+    token = svc.login()
+    history, out, bad = [], {}, 0
+    for name in ["build"] + ([] if a.no_refresh else ["refresh"]):
+        results = run_pass(name, svc, mock, token, corpus, a, history)
+        summary = report(name, results)
+        out[name] = {"summary": summary, "companies": results}
+        bad += summary["problems"]
+    mock.reset(0)
+    if svc.server_errors:
+        print("5xx:", svc.server_errors)
+        bad += 1
+    if a.json:
+        with open(a.json, "x", encoding="utf-8") as fh:
+            json.dump(out, fh, indent=1)
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
