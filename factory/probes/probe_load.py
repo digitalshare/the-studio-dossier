@@ -117,7 +117,7 @@ def main():
     if a.delay:
         diffs = []
         for d in domains:
-            for f in FIELDS:
+            for f in bodies[d]["fields"]:  # six fields, and executives from stage 3
                 want = baseline[d][f] if d in baseline else ("unknown", None, ())
                 got = view(bodies[d]["fields"][f])
                 if got != want:

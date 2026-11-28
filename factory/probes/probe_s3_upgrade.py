@@ -112,7 +112,7 @@ def main():
                 bad.append(f"{d}: undated imported versions must hold on no date: {vals.status_code}")
             idem, answer = replays[d]
             r = new.create(token, d, idem)
-            if (r.status_code, r.json()) != (202, answer):
+            if (r.status_code, r.json()) != (200, answer):  # S1-099
                 bad.append(f"{d}: replay {r.status_code}")
         if new.get("/changes", token).json() != {"changes": [], "has_more": False}:
             bad.append("feed not empty after import")
@@ -208,7 +208,9 @@ def main():
     bad = [] if r.status_code == 204 else [f"import {r.status_code} {r.text[:300]}"]
     if not bad:
         bad = s3snapshot.differences(before, s3snapshot.take(other, token))
-        if other.get("/_test/export").json() != export:
+        again = other.get("/_test/export").json()
+        again["state"]["clock"] = export["state"].get("clock")  # import keeps its own clock (S1-176)
+        if again != export:
             bad.append("re-export differs from the export")
     print(f"     {len(before)} read answers compared")
     check("stage-3 export -> import: history, feed, as_of and /values unchanged", bad)

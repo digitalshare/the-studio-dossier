@@ -168,6 +168,8 @@ def run_pass(name, svc, mock, token, corpus, a, epoch, previous):
             mock.weather(True)
         if a.throttle:
             mock.fault("nimble", ["search", "extract", "research"], "throttle")
+        if a.kernel_fault:
+            mock.fault("kernel", ["session"], a.kernel_fault)
         before = 0 if name == "build" else svc.dossier(token, domain)["spent_units"]
         started = time.monotonic()
         r = svc.create(token, domain) if name == "build" else svc.refresh(token, domain)
@@ -352,6 +354,8 @@ def report(name, results):
 def main():
     p = args_parser(__doc__)
     p.add_argument("--weather", action="store_true")
+    p.add_argument("--kernel-fault", choices=("error", "rate_limit", "throttle"),
+                   help="fault every kernel session open (render fallback, D-10)")
     p.add_argument("--throttle", action="store_true",
                    help="429 to the first attempt of each distinct nimble call (E1)")
     p.add_argument("--stage", type=int, default=1, choices=(1, 2, 3))

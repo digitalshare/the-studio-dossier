@@ -103,7 +103,7 @@ def main():
             bad.append(f"sign-in of {email}: {r.status_code}")
     mock.reset(0)
     again = svc.req("POST", "/dossiers", token, idem=idem, json={"domain": DOMAINS[0]})
-    if (again.status_code, again.json()) != (first.status_code, first.json()):
+    if (again.status_code, again.json()) != (200, first.json()):  # S1-099
         bad.append(f"replay {again.status_code} {again.text[:150]} != {first.status_code} {first.text[:150]}")
     reuse = svc.req("POST", "/dossiers", token, idem=idem, json={"domain": "other.test"})
     if reuse.status_code != 409:
@@ -161,7 +161,7 @@ def main():
         if svc.get(f"/dossiers/{DOMAINS[2]}/history", token).json() != history:
             bad.append(f"round {i}: history changed")
         replay = svc.req("POST", f"/dossiers/{DOMAINS[2]}/refresh", token, idem=idem)
-        if (replay.status_code, replay.json()) != (202, r.json()):
+        if (replay.status_code, replay.json()) != (200, r.json()):
             bad.append(f"round {i}: replay {replay.status_code} {replay.text[:120]}")
     check(f"kill right after clock and after a build is seen ready, {a.rounds} rounds", bad)
     bad = []
@@ -198,7 +198,7 @@ def main():
         mock.reset(i % 2)
         for d, (idem, status, answer) in sent.items():
             r = svc.req("POST", f"/dossiers/{d}/refresh", token, idem=idem)
-            if (r.status_code, r.json()) != (status, answer):
+            if (r.status_code, r.json()) != (200, answer):
                 bad.append(f"pause {pause} {d}: replay of the interrupted request {r.status_code} {r.text[:150]}")
             now_spent = svc.dossier(token, d)["spent_units"]
             if now_spent < served[d]:

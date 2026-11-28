@@ -337,7 +337,7 @@ def dossier_problems(body: dict, build: dict, spent: int, label: str = "") -> li
             bad.append(f"{f}.learned_at {got.get('learned_at', '<absent>')} != {want['learned_at']}")
         shape = lambda c: (c.get("title"), c.get("value"), c.get("url"), c.get("provider"), c.get("selected"),  # noqa: E731
                            c.get("true_from", "<absent>"), when(c.get("learned_at")),
-                           when(c.get("retrieved_at")))
+                           when(c.get("retrieved_at")), c.get("kind"), c.get("published_at"))
         theirs = [shape(c) for c in got.get("candidates", [])]
         mine = [shape(c) for c in want["candidates"]]
         if theirs != mine:

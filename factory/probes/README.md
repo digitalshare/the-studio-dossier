@@ -122,3 +122,5 @@ docker run -d --name editor-web-root --user root --shm-size=1g --network editor-
 # render fallback with KERNEL_* set: mock fault kernel ["session"] or ["load"] "error"
 ```
 
+
+Kernel session pool (release when idle and after cancelled builds): `probe_kernel_pool.py --service S --mock M` (service with KERNEL_* set).

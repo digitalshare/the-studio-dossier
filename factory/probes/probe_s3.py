@@ -216,7 +216,7 @@ class Run:
         print(f"{'FAIL' if bad else 'PASS'} after step {label}: feed {len(self.model.feed)} entries "
               f"{ {t: sum(e['type'] == t for e in self.model.feed) for t in ('change', 'correction')} }, "
               f"{len(bad)} problems", flush=True)
-        for line in bad[:10]:
+        for line in bad[:60]:
             print(f"     {line[:420]}")
         self.bad += bad
 
