@@ -37,6 +37,8 @@ def main():
             r = svc.refresh(token, d) if refresh else svc.create(token, d)
             assert r.status_code == 202, r.text
             body = svc.settle(token, d, 60)
+            detail[d, concurrent, refresh] = {f: (v["status"], v["value"], sorted(f"{c.get('title') or ''}|{c['value']}|{c['url'].split('/')[2]}" for c in v["candidates"]))
+                                              for f, v in body["fields"].items()}
             return d, (body["spent_units"] - before[d], tuple(body["fields"][f]["status"] for f in FIELDS))
 
         if concurrent:
@@ -48,6 +50,7 @@ def main():
         return out
 
     failed = 0
+    detail = {}
     tag = format(int(time.time()), "x")
     ghosts = [f"ghost{tag}-{i}.test" for i in range(38)]
     alone = run(sample, False)
@@ -65,6 +68,14 @@ def main():
             pageless = sorted({got[d][0] for d in domains if d not in base})
             total, expect = sum(got[d][0] for d in domains if d in base), sum(base[d][0] for d in domains if d in base)
             bad = bool(status or abs(total - expect) > 2 or (pageless and pageless != ghost_units))
+            for d in domains:  # what differs in the answers, seven fields, values and candidates
+                if d in base:
+                    one, many = detail[d, False, refresh], detail[d, True, refresh]
+                    for f in one:
+                        if one[f] != many[f]:
+                            lost = sorted(set(one[f][2]) - set(many[f][2]))
+                            gained = sorted(set(many[f][2]) - set(one[f][2]))
+                            print(f"     {d} {f}: alone {one[f][:2]} -> together {many[f][:2]}; candidates lost {lost} gained {gained}")
             failed += bad
             print(f"{'FAIL' if bad else 'PASS'} round {round_} {label}: sample units {total} vs one at a "
                   f"time {expect}; per-company differences {diffs}; status differences {status}"

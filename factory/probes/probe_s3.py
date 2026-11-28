@@ -235,6 +235,9 @@ class Run:
         self.mock.reset()
         for line in self.svc.server_errors:
             self.bad.append("5xx " + line)
+        if getattr(self, "print_all", False):
+            for line in self.bad[:40]:
+                print(f"     {line[:600]}")
         print(f"{self.reads} reads compared; {len(self.bad)} problems")
         sys.exit(1 if self.bad else 0)
 
@@ -243,6 +246,7 @@ class Run:
 
 def edges(a):
     run = Run(a, Corpus3(a.corpus))
+    run.print_all = True
     svc, token = run.svc, run.token
     domains = sorted(run.corpus.companies)
 
@@ -313,9 +317,25 @@ def edges(a):
     thread.join()
     if set(codes) - {200, 202}:
         run.bad.append(f"concurrent refresh codes {sorted(set(codes))}")
+    log = run.mock.log()
+    served_by = {}
+    for c in log:
+        if c["status"] == 200 and c["method"] in ("extract", "load"):
+            for item in c["served"]:
+                served_by.setdefault(item["url"], set()).add(c["provider"])
     for x in domains:
-        run.model.add(x, t1, bodies[x]["spent_units"] - before[x],
-                      routed(run.corpus.versions(x, 1), run.mock.log()))
+        # builds ran together, and other companies' builds also read this one's pages, so the
+        # log cannot say which route was this build's: take the provider the service names,
+        # and require that it served that page
+        named = {c["url"]: c["provider"] for f in bodies[x]["fields"].values() for c in f["candidates"]}
+        for url, provider in named.items():
+            if provider not in served_by.get(url, set()):
+                run.bad.append(f"{x}: candidate provider {provider} never served {url}")
+        versions = run.corpus.versions(x, 1)
+        versions = {u: {"true_from": v["true_from"],
+                        "candidates": [dict(c, provider=named.get(u, "nimble")) for c in v["candidates"]]}
+                    for u, v in versions.items()}
+        run.model.add(x, t1, bodies[x]["spent_units"] - before[x], versions)
     run.times += [t0, t1]
     final = run.feed()
     for snap in snapshots:

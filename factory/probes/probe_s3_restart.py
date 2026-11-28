@@ -13,6 +13,7 @@ CONTAINER is a running container this seat started (docker kill, then docker sta
 import json
 import subprocess
 import sys
+import threading
 import time
 
 import httpx
@@ -28,6 +29,26 @@ METHODS = ["search", "extract", "research"]
 
 def docker(*args):
     subprocess.run(["docker", *args], check=True, capture_output=True, timeout=60)
+
+
+def send_quietly(service, what, export):
+    try:
+        if what == "import":
+            httpx.post(service + "/_test/import", json=export, timeout=20)
+        else:
+            httpx.post(service + "/_test/reset", json=fixture(), timeout=20)
+    except httpx.HTTPError:
+        pass
+
+
+def all_domains(svc, token):
+    out, offset = [], 0
+    while True:
+        body = svc.get(f"/dossiers?limit=200&offset={offset}", token).json()
+        out += [d["domain"] for d in body["dossiers"]]
+        if not body["has_more"]:
+            return out
+        offset += 200
 
 
 def main():
@@ -195,6 +216,12 @@ def main():
         time.sleep(pause)
         served = {d: svc.dossier(token, d)["spent_units"] for d in DOMAINS}
         kill_and_start()
+        time.sleep(1.5)  # calls the killed process had sent are answered (0.8 s delay) and logged
+        before_replays = len(mock.log())
+        time.sleep(0.5)
+        restarted_calls = len(mock.log()) - before_replays
+        if restarted_calls:
+            bad.append(f"pause {pause}: {restarted_calls} provider calls from the restarted service by itself")
         mock.reset(i % 2)
         for d, (idem, status, answer) in sent.items():
             r = svc.req("POST", f"/dossiers/{d}/refresh", token, idem=idem)
@@ -223,8 +250,8 @@ def main():
             except AssertionError as exc:
                 bad.append(f"pause {pause}: {exc}")
                 continue
-            if body["state"] not in ("ready", "failed"):
-                bad.append(f"pause {pause} {d}: state {body['state']}")
+            if body["state"] != "ready":  # G-09 as clarified: an interrupted build keeps the outcome
+                bad.append(f"pause {pause} {d}: state {body['state']}, want ready (it was ready before)")
             after = build(token, d)
             if after["state"] != "ready":
                 bad.append(f"pause {pause} {d}: cannot build after the restart ({after['state']})")
@@ -233,6 +260,62 @@ def main():
         if len(changes) != len(set(changes)):
             bad.append(f"pause {pause}: a change appears twice in the feed")
     check("kill while builds run, then rebuild", bad)
+
+    # ---- 4: kills during startup, and in the middle of an import or reset -------------
+    bad = []
+    mock.reset()
+    svc.clock("2026-10-01T09:00:00+00:00")
+    state = s3snapshot.take(svc, token)
+    for pause in (0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4):
+        docker("kill", "--signal", "KILL", a.container)
+        docker("start", a.container)
+        time.sleep(pause)
+    kill_and_start()
+    bad += [f"after kills during startup: {x}" for x in s3snapshot.differences(state, s3snapshot.take(svc, token))]
+    check("repeated kills during startup keep every answer", bad)
+    bad = []
+    big = svc.get("/_test/export").json()
+    template = next(d for d in big["state"]["dossiers"] if d["domain"] == DOMAINS[0])
+    padded = json.loads(json.dumps(big))
+    for i in range(300):
+        clone = json.loads(json.dumps(template))
+        clone["id"], clone["domain"] = f"d_pad_{i:03d}", f"pad-{i:03d}.test"
+        padded["state"]["dossiers"].append(clone)
+    r = svc.post("/_test/import", json=padded)
+    if r.status_code != 204:
+        print(f"     (padded export not accepted: {r.status_code} {r.text[:200]}; importing the plain one)")
+        padded = big
+        assert svc.post("/_test/import", json=padded).status_code == 204
+    outcomes = {}
+    for pause in (0.005, 0.02, 0.04, 0.06, 0.09, 0.13, 0.2, 0.3):
+        for what in ("import", "reset"):
+            assert svc.post("/_test/import", json=padded).status_code == 204
+            token_ok = svc.get("/dossiers?limit=1", token).status_code == 200
+            assert token_ok
+            sender = threading.Thread(target=send_quietly, args=(a.service, what, padded))
+            sender.start()
+            time.sleep(pause)
+            kill_and_start()
+            sender.join(30)
+            listing = svc.get("/dossiers?limit=1", token)
+            if what == "import":
+                whole = listing.status_code == 200 and svc.get(f"/dossiers/{DOMAINS[0]}/history", token).status_code == 200
+                if not whole:
+                    bad.append(f"kill {pause}s into an import: neither old nor new state ({listing.status_code})")
+                count = len(all_domains(svc, token))
+                if count != len(padded["state"]["dossiers"]):
+                    bad.append(f"kill {pause}s into an import of the same state: {count} dossiers")
+                outcomes.setdefault(what, set()).add(listing.status_code)
+            else:
+                old_state = listing.status_code == 200 and len(all_domains(svc, token)) == len(padded["state"]["dossiers"])
+                fresh_token = svc.post("/auth/login", json={"email": "ada@example.com", "password": PASSWORD})
+                new_state = listing.status_code == 401 and fresh_token.status_code == 200 \
+                    and svc.get("/dossiers", fresh_token.json()["token"]).json()["dossiers"] == []
+                if not (old_state or new_state):
+                    bad.append(f"kill {pause}s into a reset: half a state (list {listing.status_code})")
+                outcomes.setdefault(what, set()).add("old" if old_state else "new")
+    print(f"     {len(padded['state']['dossiers'])} dossiers; outcomes seen: { {k: sorted(map(str, v)) for k, v in outcomes.items()} }")
+    check("kill in the middle of an import or a reset leaves one whole state", bad)
 
     mock.reset()
     for line in svc.server_errors:

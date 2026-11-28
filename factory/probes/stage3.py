@@ -311,12 +311,17 @@ def _cites(rows):
 
 def citation_check(got: list, expected: list, field: str) -> list:
     """Citations must be those of the expected candidates, in order, each excerpt one of the
-    sentences that support it."""
+    sentences that support it, from the provider whose text it is."""
     if [c.get("url") for c in got] != [c["url"] for c in expected]:
         return [f"{field}: citation urls {[c.get('url') for c in got]} != {[c['url'] for c in expected]}"]
-    return [f"{field}: citation excerpt {c.get('excerpt')!r} does not support {e['value']!r}"
-            for c, e in zip(got, expected) if collapse(c.get("excerpt", "")) not in e["sentences"]
-            or c.get("provider") != e.get("provider", "nimble")]
+    bad = []
+    for c, e in zip(got, expected):
+        if collapse(c.get("excerpt", "")) not in e["sentences"]:
+            bad.append(f"{field}: citation excerpt {c.get('excerpt')!r} does not support {e['value']!r}")
+        if c.get("provider") != e.get("provider", "nimble"):
+            bad.append(f"{field}: citation provider {c.get('provider')} != {e.get('provider', 'nimble')} "
+                       f"(route in the mock log) for {c.get('url')}")
+    return bad
 
 
 def dossier_problems(body: dict, build: dict, spent: int, label: str = "") -> list:

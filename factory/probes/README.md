@@ -124,3 +124,10 @@ docker run -d --name editor-web-root --user root --shm-size=1g --network editor-
 
 
 Kernel session pool (release when idle and after cancelled builds): `probe_kernel_pool.py --service S --mock M` (service with KERNEL_* set).
+
+More stage-3 probes: `probe_s3_extra.py` (invalid/prose Effective, title moves, read-only
+reads), `probe_support_titles.py` (title vectors, inside the image), `probe_s3_fuzz.py`
+(stage chain, damaged imports), `probe_s3_large.py` (200 dossiers, load, restart),
+`probe_ui_s3_upgrade.py` (stage-2 browser session across the upgrade), `screens_exec.py`.
+Concurrency on the kernel route: `probe_r04.py` and `probe_plain_load.py` (answers must not
+depend on how many builds run).

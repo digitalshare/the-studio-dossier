@@ -18,7 +18,9 @@ DOMAINS = ["ashgrove-solar.test", "brightwater-labs.test", "corvid-security.test
 
 
 def main():
-    a = args_parser(__doc__).parse_args()
+    p = args_parser(__doc__)
+    p.add_argument("--via", choices=("reset", "import"), default="reset", help="what cancels the builds")
+    a = p.parse_args()
     svc, mock = Service(a.service, timeout=20), Mock(a.mock, a.token)
     kernel = httpx.Client(base_url=a.mock + "/kernel", timeout=40)
     failed = 0
@@ -82,7 +84,14 @@ def main():
         while time.monotonic() < deadline and sum(c["method"] == "load" for c in mock.log()) < loads_before:
             time.sleep(0.02)
         seen = sum(c["method"] == "load" for c in mock.log())
-        svc.reset(fixture())  # cancels the running builds
+        if a.via == "import":
+            empty = {"track": "dossier", "format_version": 1,
+                     "state": {k: [] for k in ("users", "tokens", "dossiers", "responses")}}
+            r = svc.post("/_test/import", json=empty)  # cancels the running builds
+            assert r.status_code == 204, r.text
+            time.sleep(0.2)
+        else:
+            svc.reset(fixture())  # cancels the running builds
         time.sleep(25)  # past the 20 s idle release, short of the vendor's 60 s timeout
         still = held()
         worst = max(worst, still)
