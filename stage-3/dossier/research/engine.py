@@ -1,0 +1,381 @@
+"""The provider-backed research engine (stage 2): what a build asks the web, in what order.
+
+Every candidate matters now (a missed page can turn a contested field known or change the
+selected value), so a build gathers all the evidence it can within its budget instead of
+stopping once each field is supported:
+
+1. At once: the one search whose query is exactly the domain (mandatory; lite, 1 unit), a
+   lite search naming the company and every field's key word, and the research run (25
+   units), which is needed in every build because the pages its claims cite are evidence
+   (ruling B-08).
+2. Lite searches aimed at each field, beside the reading of what step 1 returned.
+3. The pages the research claims cite, and the rest of what the searches returned.
+4. If budget remains: lite searches by the company's name, and their pages.
+
+Candidates come only from a page's browser text (ruling B-03): Nimble's rendered extract,
+3 units a URL. Search snippets serve discovery only. Reads go in this order while the
+budget lasts (ruling B-19): pages the research cites, pages the last ready build's
+candidates came from (on a refresh, when this build's searches or research return them;
+ruling B-06), pages whose snippet shows field evidence, pages on the company's own host,
+the other pages that name the company, then at most ``max_blind_reads`` pages that do not
+(ruling B-07). With ``read_unpromising`` off, pages that name the company but whose
+snippet shows no field evidence (and are not on its own host) are skipped.
+
+Budget: the research's 25 units are reserved before anything else and held through its
+retries; until it answers, six renders' worth of units stay free for the pages it cites;
+the searches aimed at each field reserve their units before the first reads start.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Any, Awaitable
+from urllib.parse import urlsplit
+
+from dossier.research import FIELD_NAMES, BuildJob, ResearchResult
+from dossier.research.evidence import Evidence, supported_sentences
+from dossier.research.gateway import (BUDGET_UNITS, PROVIDER_SLOTS, RENDER_COST, RESEARCH_COST,
+                                      SEARCH_COST, CallFailed, Gateway, Hit)
+from dossier.research.pages import page_sentences, snippet_sentences
+from dossier.research.support import STATEMENT_PHRASES, Company, supported_values
+
+log = logging.getLogger("dossier.research")
+
+# Words added to the company's domain or name to aim a search at one field, and the most
+# telling word per field for one search aimed at all of them.
+FIELD_QUERY_TERMS: dict[str, str] = {
+    "legal_name": "registered legal name entity",
+    "hq_city": "headquartered headquarters based office",
+    "ceo": "chief executive officer CEO",
+    "founded_year": "founded established incorporated founding",
+    "headcount_range": "employees employs staff headcount workforce people",
+    "funding_total": "raised funding investment invested",
+}
+FIELD_KEYWORD: dict[str, str] = {
+    "legal_name": "registered", "hq_city": "headquartered", "ceo": "CEO",
+    "founded_year": "founded", "headcount_range": "employees", "funding_total": "raised",
+}
+assert set(FIELD_QUERY_TERMS) == set(STATEMENT_PHRASES) == set(FIELD_KEYWORD)
+LITE = SEARCH_COST[("nimble", "lite")]
+# Units kept back for the pages the research cites until it answers (rulings B-07, B-19:
+# those pages are read first, and some are found no other way): six renders.
+CITED_RESERVE = 6 * RENDER_COST
+_STATEMENT_ANY = re.compile(r"(?<![^\W_])(?:" + "|".join(
+    re.escape(p) for phrases in STATEMENT_PHRASES.values() for p in phrases) + r")(?![^\W_])",
+    re.IGNORECASE)
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Strategy knobs, read from the environment; the defaults are the measured best."""
+    name_searches: bool = True       # step 4: searches by the company's name
+    read_unpromising: bool = True    # last step: also read pages whose snippet shows no
+                                     # field evidence and that are not on the company's
+                                     # own host (B-07; R2-1, which turned it off, is
+                                     # withdrawn: such pages can hold candidates)
+    max_blind_reads: int = 3         # pages read per build that do not name the company
+    call_timeout: float = 40.0       # per provider request (A-09: at least 30 s)
+    build_seconds: float = 270.0     # the engine's own end (A-09: < 300 s; at least 150 s,
+                                     # so calls may start for the first 120 s)
+    tavily_fallback: bool = True     # domain search via Tavily if Nimble cannot answer
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        return cls(
+            name_searches=os.environ.get("DOSSIER_NAME_SEARCHES", "1") != "0",
+            read_unpromising=os.environ.get("DOSSIER_READ_UNPROMISING", "1") != "0",
+            max_blind_reads=int(_env_float("DOSSIER_MAX_BLIND_READS", 3)),
+            call_timeout=max(30.0, _env_float("DOSSIER_CALL_TIMEOUT", 40.0)),
+            build_seconds=min(280.0, max(150.0, _env_float("DOSSIER_BUILD_SECONDS", 270.0))),
+            tavily_fallback=os.environ.get("DOSSIER_TAVILY_FALLBACK", "1") != "0",
+        )
+
+
+class _Build:
+    """The state of one build's research."""
+
+    def __init__(self, gateway: Gateway, job: BuildJob, settings: Settings) -> None:
+        self.gw = gateway
+        self.job = job
+        self.settings = settings
+        self.company = Company(job.domain)
+        self.evidence = Evidence(self.company)
+        self.hits: dict[str, Hit] = {}           # every URL a search returned, first hit kept
+        self.ranking: dict[str, list[str]] = {}  # query -> result URLs, best first
+        self.cited: list[str] = []               # URLs the research claims cite, in order
+        self.read: set[str] = set()              # URLs whose browser text was asked for
+        self.queries: set[str] = set()
+        self.blind_reads = 0
+        self.researched = False                  # the research has answered or failed
+        self.previous = {c.url for found in job.previous.values() for c in found}
+        words = [re.escape(w) for w in self.company.name.split()]
+        self._url_name = re.compile(r"(?<![a-z0-9])" + r"(?:-|_|\+|%20)".join(words)
+                                    + r"(?![a-z0-9])", re.IGNORECASE)
+
+    def _publish(self) -> None:
+        self.job.fields = self.evidence.candidates()
+
+    # Steps
+
+    async def run(self) -> None:
+        # The research's units are held from the start, through every retry, until it is
+        # accepted or finally fails (rulings B-08, B-09).
+        research = asyncio.ensure_future(
+            self._research(reserved=self.gw.budget.reserve(RESEARCH_COST)))
+        try:
+            await asyncio.gather(self._domain_search(),
+                                 self._search(self._combined_query()))
+            aimed = self._searches([self._aimed_query(self.company.domain, f)
+                                    for f in FIELD_NAMES])  # reserves before the reads
+            await asyncio.gather(aimed, self._read_queue())
+            await research
+            await self._read_queue()
+            if self.settings.name_searches and self._room() >= len(FIELD_NAMES) + RENDER_COST:
+                name = self.company.name.title()
+                await self._searches([self._aimed_query(name, f) for f in FIELD_NAMES],
+                                     keep=RENDER_COST)
+            await self._read_queue(blind=True)
+        finally:
+            if not research.done():
+                research.cancel()
+                await asyncio.gather(research, return_exceptions=True)
+
+    async def _domain_search(self) -> None:
+        """The build's one successful search whose query is exactly the domain."""
+        if await self._search(self.company.domain, retry_lost=True):
+            return
+        if self.gw.tavily and self.settings.tavily_fallback:
+            await self._search(self.company.domain, provider="tavily", retry_lost=True)
+
+    async def _search(self, query: str, provider: str = "nimble",
+                      retry_lost: bool = False, reserved: bool = False) -> bool:
+        """Run one search; with ``reserved`` its units are reserved already."""
+        if query in self.queries:
+            if reserved:
+                self.gw.budget.settle(LITE, charged=False)
+            return True
+        for _ in range(3 if retry_lost else 1):
+            try:
+                hits = await self.gw.search(query, provider=provider, reserved=reserved)
+            except CallFailed as exc:
+                log.info("%s: %s", self.company.domain, exc)
+                if not exc.lost:
+                    return False
+                continue  # no answer arrived (ruling A-07): it may be tried again
+            self.queries.add(query)
+            self.ranking[query] = [h.url for h in hits]
+            for hit in hits:
+                self.hits.setdefault(hit.url, hit)
+            return True
+        return False
+
+    def _searches(self, queries: list[str], keep: int = 0) -> Awaitable[list[bool]]:
+        """Reserve the units of the queries not run yet, as many as the budget allows while
+        ``keep`` units stay free, at once (before any read that starts later), and run them."""
+        chosen: list[str] = []
+        for query in queries:
+            if query not in self.queries and query not in chosen and self.gw.budget.can_afford(
+                    LITE + keep) and self.gw.budget.reserve(LITE):
+                chosen.append(query)
+        return asyncio.gather(*(self._search(q, reserved=True) for q in chosen))
+
+    def _combined_query(self) -> str:
+        return " ".join([self.company.domain, *(FIELD_KEYWORD[f] for f in FIELD_NAMES)])
+
+    @staticmethod
+    def _aimed_query(subject: str, field: str) -> str:
+        return f"{subject} {FIELD_QUERY_TERMS[field]}"
+
+    async def _research(self, reserved: bool) -> None:
+        query = (f"Company profile of {self.company.domain}: registered legal name, "
+                 "headquarters city, chief executive officer, founding year, employee "
+                 "headcount and total equity funding raised in US dollars.")
+        try:
+            # A claim counts only through the page it cites (rulings B-04, B-05).
+            self.cited.extend(u for u in await self.gw.research(query, FIELD_NAMES,
+                                                                 reserved=reserved)
+                              if u not in self.cited)
+        except CallFailed as exc:
+            log.info("%s: %s", self.company.domain, exc)
+        finally:
+            self.researched = True
+
+    # Reading
+
+    def _to_read(self, blind: bool) -> list[str]:
+        """Evidence URLs not read yet, in reading order (see the module docstring). Before
+        the last step only promising pages are due (cited, from the last build, or with a
+        snippet that shows field evidence), so the budget goes to them first."""
+        rank: dict[str, tuple[int, int]] = {}
+        for order, urls in enumerate(self.ranking.values()):
+            for position, url in enumerate(urls):
+                key = (position, order)
+                if url not in rank or key < rank[url]:
+                    rank[url] = key
+        candidates = [u for u in dict.fromkeys([*self.cited, *rank]) if u not in self.read]
+        signalled = [u for u in candidates if u in self.cited or self._signalled(u)]
+        signalled.sort(key=lambda u: (u not in self.cited, u not in self.previous,
+                                      -self._promise(u), not self._own_host(u),
+                                      rank.get(u, (0, 0))))
+        def due(url: str) -> bool:
+            return url in self.cited or url in self.previous or self._promise(url) > 0
+
+        if not blind:
+            return [u for u in signalled if due(u)]
+        if not self.settings.read_unpromising:  # own-host pages stay
+            signalled = [u for u in signalled if due(u) or self._own_host(u)]
+        others = [u for u in candidates if u not in self.cited and not self._signalled(u)]
+        others.sort(key=lambda u: (u not in self.previous, rank.get(u, (0, 0))))  # B-06
+        if self.settings.max_blind_reads >= 0:
+            others = others[:max(0, self.settings.max_blind_reads - self.blind_reads)]
+        return signalled + others
+
+    async def _read_queue(self, blind: bool = False) -> None:
+        """Read the URLs due now, as many as the budget allows, in order (earlier ones
+        reserve their units first)."""
+        room = self._room() - (0 if self.researched else CITED_RESERVE)
+        urls = self._to_read(blind)[:max(0, room) // RENDER_COST]
+        self.blind_reads += sum(1 for u in urls if u not in self.cited and not self._signalled(u))
+        self.read.update(urls)
+        await asyncio.gather(*(self._read_one(url) for url in urls))
+
+    async def _read_one(self, url: str) -> None:
+        try:
+            text = await self.gw.extract(url, render=True)
+        except CallFailed as exc:
+            log.info("%s: %s", self.company.domain, exc)
+            self.read.discard(url)  # not read: a later step may try again
+            return
+        if text and text.strip():
+            # Reading a page is CPU work on untrusted text: off the event loop, so /health,
+            # other builds and their deadlines never wait on it.
+            supported, meta = await asyncio.get_running_loop().run_in_executor(
+                _PAGE_READERS, _read_page, text, self.company)
+            self.evidence.add_supported(url, "nimble", supported, meta)
+            self._publish()
+
+    def _promise(self, url: str) -> int:
+        """How likely a page is to hold candidates, judged from its search snippet (which
+        is not page text, so it orders reads but makes no candidate): 2 when the snippet
+        already supports a value, 1 when it uses a field's statement phrase, else 0."""
+        hit = self.hits.get(url)
+        if hit is None:
+            return 0
+        sentences = snippet_sentences(hit.snippet)
+        if any(supported_values(s, self.company, FIELD_NAMES) for s in sentences):
+            return 2
+        return 1 if _STATEMENT_ANY.search(hit.snippet) else 0
+
+    def _room(self) -> int:
+        budget = self.gw.budget
+        return max(0, BUDGET_UNITS - budget.spent - budget.reserved)
+
+    def _own_host(self, url: str) -> bool:
+        return self.evidence.default_kind(url) == "own"
+
+    def _signalled(self, url: str) -> bool:
+        """Ruling R-05: a returned page names the company in its URL (the domain in the host
+        or path, or the name's words joined by -, _, + or %20), title or snippet."""
+        try:
+            parts = urlsplit(url)
+            location = f"{parts.hostname or ''}{parts.path}".lower()
+        except ValueError:  # a malformed URL: judged by its title and snippet only
+            location = ""
+        if self.company.domain in location or self._url_name.search(location):
+            return True
+        hit = self.hits.get(url)
+        return hit is not None and bool(self.company.name_or_domain.search(hit.title)
+                                        or self.company.name_or_domain.search(hit.snippet))
+
+
+# Page reading has its own threads, so it never queues behind (or in front of) the work
+# WebRouter hands to the loop's default executor before each request.
+_PAGE_READERS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="page-reader")
+
+
+def _read_page(text: str, company: Company) -> tuple[list, tuple[str | None, str | None]]:
+    sentences, meta = page_sentences(text)
+    return supported_sentences(sentences, company), meta
+
+
+def _live_endpoint() -> bool:
+    """Nimble's live endpoint: NIMBLE_BASE_URL unset, or on host sdk.nimbleway.com."""
+    base = os.environ.get("NIMBLE_BASE_URL")
+    return not base or urlsplit(base).hostname == "sdk.nimbleway.com"
+
+
+class WebEngine:
+    """Researches companies through WebRouter (``web_router``), in this process.
+
+    The router is built on first use, so the service starts (and answers /health) without
+    provider credentials."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self._settings = settings or Settings.from_env()
+        self._router: Any = None
+        self._slots: asyncio.Semaphore | None = None  # created on the serving event loop
+        self._tavily = bool(os.environ.get("TAVILY_API_KEY"))
+
+    def _get_router(self) -> Any:
+        if self._router is None:
+            from web_router import AsyncWebRouter
+
+            # An empty NIMBLE_BASE_URL counts as set for the SDK and breaks every call;
+            # unset, the SDK uses Nimble's live endpoint.
+            if os.environ.get("NIMBLE_BASE_URL") == "":
+                del os.environ["NIMBLE_BASE_URL"]
+            config: dict[str, dict[str, Any]] = {"nimble": {"async_client": self._nimble_client()}}
+            if self._tavily:
+                tavily: dict[str, Any] = {"timeout": self._settings.call_timeout}
+                if os.environ.get("TAVILY_BASE_URL"):
+                    tavily["api_base_url"] = os.environ["TAVILY_BASE_URL"]
+                config["tavily"] = tavily
+            self._router = AsyncWebRouter("nimble", provider_config=config,
+                                          timeout_cooldown=False)
+        return self._router
+
+    def _nimble_client(self) -> Any:
+        """The one Nimble SDK client every build shares: no SDK retries (every attempt is
+        priced by the gateway, spec §9), and a connection pool larger than the requests the
+        gateway lets fly at once, so no request ever waits in the pool."""
+        import httpx
+        from nimble_python import AsyncNimble, DefaultAioHttpClient
+
+        # The aiohttp transport (nimble-python's `aiohttp` extra): httpx's own connection
+        # pool rescans every idle connection on each request, which at hundreds of
+        # concurrent requests cost more CPU than the builds themselves.
+        limits = httpx.Limits(max_connections=PROVIDER_SLOTS + 64,
+                              max_keepalive_connections=PROVIDER_SLOTS + 64)
+        return AsyncNimble(api_key=os.environ.get("NIMBLE_API_KEY"), max_retries=0,
+                           timeout=self._settings.call_timeout,
+                           http_client=DefaultAioHttpClient(limits=limits))
+
+    async def research(self, job: BuildJob) -> ResearchResult:
+        deadline = time.monotonic() + self._settings.build_seconds
+        try:
+            router = self._get_router()
+        except Exception:  # noqa: BLE001 - e.g. no credential: no call can be made
+            log.exception("cannot build the WebRouter client")
+            return job.result()
+        if self._slots is None:
+            self._slots = asyncio.Semaphore(PROVIDER_SLOTS)
+        gateway = Gateway(router, job, deadline, self._settings.call_timeout, self._tavily,
+                          live=_live_endpoint(), slots=self._slots)
+        build = _Build(gateway, job, self._settings)
+        try:
+            await asyncio.wait_for(build.run(), max(1.0, gateway.remaining()))
+        except asyncio.TimeoutError:
+            log.warning("%s: research stopped at the build deadline", job.domain)
+        return job.result()
