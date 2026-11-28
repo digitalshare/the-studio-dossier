@@ -5,7 +5,7 @@ service): executives, the two times, history, the change feed, ?as_of= and /valu
 appendixa.py's and stage2.py's). `Model` replays a sequence of builds of any dossiers and
 says what every stage-3 read should then answer.
 
-Readings the spec leaves open, to be confirmed by rulings (each is marked READING below):
+Readings, confirmed by rulings (R1 = G-05b, R2 = G-01 as far as the corpus can say):
  R1 `correction` compares the new true_from with the true_from the field had just before the
     build, not with the one recorded in its last history entry.
  R2 A build gathers every evidence page of its epoch that names the company, with or
@@ -70,6 +70,12 @@ def instant(stamp: str) -> datetime:
 
 
 class Corpus3(Corpus2):
+    def ever_named(self, domain):
+        """URLs whose page names the company in any epoch."""
+        patterns = (words(domain), words(company_name(domain)))
+        return {p["url"] for c in self.companies.values() for p in c["pages"]
+                if any(w.search(f"{p.get('title', '')} {p['text']}") for w in patterns)}
+
     def versions(self, domain, epoch=0):
         """{url: {"true_from", "candidates": [...]}}: what one ready build gathers (R2)."""
         out = {}
@@ -88,8 +94,7 @@ class Corpus3(Corpus2):
                         "kind": kind_of(page, domain), "published_at": page.get("published_at"),
                         "true_from": true_from_of(page), "sentences": []})
                     row["sentences"].append(collapse(sentence))
-            shown = f"{page.get('title', '')} {browser_text(page)}"
-            if found or words(domain).search(shown) or words(company_name(domain)).search(shown):
+            if found or url in self.ever_named(domain):
                 out[url] = {"true_from": true_from_of(page), "candidates": list(found.values())}
         return out
 
@@ -363,6 +368,8 @@ def values_problems(body: dict, expected: dict, domain: str, true_at: str, as_of
         return bad + [f"values fields {list(body.get('fields', {}))}"]
     for f in FIELDS3:
         got, want = body["fields"][f], expected[f]
+        if set(got) != {"value", "true_from", "citations"}:
+            bad.append(f"values {f}: members {sorted(got)} (G-12)")
         if got.get("value", "<absent>") != want["value"] or got.get("true_from", "<absent>") != want["true_from"]:
             bad.append(f"values {f}: got {(got.get('value'), got.get('true_from'))} want "
                        f"{(want['value'], want['true_from'])}")

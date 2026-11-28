@@ -273,6 +273,14 @@ def edges(a):
     for params in ({"since": "-1"}, {"since": "a"}, {"since": "1.5"}, {"since": ""}, {"limit": "0"},
                    {"limit": "201"}, {"limit": "x"}, {"limit": "-5"}):
         expect(f"changes {params}", run.get("/changes", **params), 422, "validation_failed")
+    for raw, status in (("2026-03-01T09:00:00+00:00", 200), ("2026-03-01T09:00:00%2B00:00", 200),
+                        ("2026-03-01T11:00:00+02:00", 200), ("2026-03-01 09:00:00+00:00", None),
+                        ("2026-03-01T09:00:00++00:00", 422)):
+        raw = raw.replace(" ", "%20")
+        for path in (f"/dossiers/{d}?as_of={raw}", f"/dossiers/{d}/values?true_at=2026-01-01&as_of={raw}"):
+            r = svc.get(path, token)
+            if status and r.status_code != status:
+                run.bad.append(f"G-02 raw {path}: {r.status_code}, want {status}")
     if run.get("/changes").json() != {"changes": [], "has_more": False}:
         run.bad.append("the feed is not empty after first builds")
 

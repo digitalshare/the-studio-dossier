@@ -187,11 +187,25 @@ def main():
         svc.clock(f"2026-09-{i + 1:02d}T09:00:00+00:00")
         kept = {d: svc.get(f"/dossiers/{d}/history", token).json() for d in DOMAINS}
         feed = svc.get("/changes?limit=200", token).json().get("changes", [])
+        sent = {}
         for d in DOMAINS:
-            svc.refresh(token, d)
+            idem = key()
+            r = svc.req("POST", f"/dossiers/{d}/refresh", token, idem=idem)
+            sent[d] = (idem, r.status_code, r.json())
         time.sleep(pause)
+        served = {d: svc.dossier(token, d)["spent_units"] for d in DOMAINS}
         kill_and_start()
         mock.reset(i % 2)
+        for d, (idem, status, answer) in sent.items():
+            r = svc.req("POST", f"/dossiers/{d}/refresh", token, idem=idem)
+            if (r.status_code, r.json()) != (status, answer):
+                bad.append(f"pause {pause} {d}: replay of the interrupted request {r.status_code} {r.text[:150]}")
+            now_spent = svc.dossier(token, d)["spent_units"]
+            if now_spent < served[d]:
+                bad.append(f"pause {pause} {d}: spent_units fell {served[d]} -> {now_spent} (G-09)")
+        time.sleep(0.3)
+        if mock.log():
+            bad.append(f"pause {pause}: a replay or the restart made provider calls: {len(mock.log())}")
         now = svc.get("/changes?limit=200", token).json().get("changes", [])
         if now[:len(feed)] != feed:
             bad.append(f"pause {pause}: earlier feed entries changed")

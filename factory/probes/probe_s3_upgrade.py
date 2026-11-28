@@ -2,14 +2,16 @@
 
     python probe_s3_upgrade.py --source1 URL --source2 URL --service S3 --service2 S3B [--mock URL]
 
-READING R4: for a stage-2 import, history is one `initial` per field with a value, learned_at
-the researched_at; its true_from comes from the last imported ready build's dates.
+A stage-2 import is judged by ruling C-01 (known gap S3-UPG: the frozen stage-2 export has no
+build history, so each dossier is one ready build at researched_at).
 """
 import sys
 
 import s3snapshot
 from common import Mock, Service, args_parser, fixture, key
-from stage3 import FIELDS3, Corpus3, Model, dossier_problems, instant, values_problems
+from appendixa import collapse
+from stage3 import (FIELDS3, Corpus3, Model, dossier_problems, history_problems, instant,
+                    true_from_of, values_problems)
 
 T0, T1, TF, T2 = ("2026-03-01T09:00:00+00:00", "2026-04-01T09:00:00+00:00",
                   "2026-04-15T09:00:00+00:00", "2026-06-01T09:00:00+00:00")
@@ -150,51 +152,45 @@ def main():
             _, spent, _ = run(old, token, d, first, fail=fail, epoch=epoch)
             model.add(d, at, spent, None if fail else corpus.versions(d, epoch))
     export = old.get("/_test/export").json()
+    model = Model()          # C-01: one ready build per dossier, from what the export holds
+    for row in export["state"]["dossiers"]:
+        at = row["researched_at"]
+        if at is None:
+            continue
+        versions = {}
+        for field, held in row["fields"].items():
+            for c in held["candidates"]:
+                day = true_from_of({"published_at": c["published_at"]})
+                version = versions.setdefault(c["url"], {"true_from": day, "candidates": []})
+                version["candidates"].append(dict(c, field=field, title=None, true_from=day,
+                                                  sentences=[collapse(c["excerpt"])]))
+        model.add(row["domain"], at, row["spent_units"], versions)
     new.reset(fixture())
     bad = importing(export, token)
     check("stage-2 export imports", bad)
     if not bad:
-        bad, held = [], []
+        bad = []
         for d in DOMAINS:
-            for stamp in ("2026-02-01T00:00:00Z", T0, "2026-03-15T00:00:00Z", T1, TF, T2):
+            build = model.current(d)
+            researched = build["at"]
+            for stamp in ("2026-02-01T00:00:00Z", T0, T1, TF, researched, "2027-01-01T00:00:00Z"):
                 want = model.as_of(d, stamp)
                 r = new.get(f"/dossiers/{d}", token, params={"as_of": stamp})
                 if want is None or r.status_code != 200:
-                    if (want is None) != (r.status_code == 404):
+                    if not (want is None and r.status_code == 404):
                         bad.append(f"{d} as_of={stamp}: {r.status_code}")
                     continue
-                build, spent = want
-                body = r.json()
-                # executives did not exist in stage 2: unknown in every kept build
-                if body["fields"]["executives"]["value"] is not None:
-                    bad.append(f"{d} as_of={stamp}: executives known in a stage-2 build")
-                blank = {"value": None, "status": "unknown", "true_from": None, "learned_at": None,
-                         "candidates": [], "citing": []}
-                for problem in dossier_problems(body, dict(build, fields=dict(build["fields"], executives=blank)),
-                                                spent, f"{d} as_of={stamp}: "):
-                    # field-level learned_at/true_from "from that history" is open to ruling
-                    (held if any(f".{m} " in problem for m in ("learned_at",)) else bad).append(problem)
-            history = new.get(f"/dossiers/{d}/history", token).json()["fields"]
-            current = model.current(d)["fields"]
-            for f in FIELDS3[:-1]:
-                want = [("initial", str(current[f]["value"]), instant(T2))] if current[f]["value"] is not None else []
-                got = [(e["type"], str(e["value"]), instant(e["learned_at"])) for e in history[f]]
-                if got != want:
-                    bad.append(f"{d} {f}: history {got} want {want}")
-            if history["executives"]:
-                bad.append(f"{d}: executives history after a stage-2 import")
-            for as_of in (T0, T1, T2):
-                for day in model.true_at_dates(d):
-                    expected = model.values(d, day, as_of)
-                    expected["executives"] = {"value": None, "true_from": None, "citing": []}
-                    r = new.get(f"/dossiers/{d}/values", token, params={"true_at": day, "as_of": as_of})
-                    bad += (values_problems(r.json(), expected, d, day, as_of) if r.status_code == 200
-                            else [f"{d} values {day} {as_of}: {r.status_code}"])
+                bad += dossier_problems(r.json(), want[0], want[1], f"{d} as_of={stamp}: ")
+            history = new.get(f"/dossiers/{d}/history", token).json()
+            bad += history_problems(history, model, d)
+            for day in model.true_at_dates(d) + sorted(
+                    v["true_from"] for v in build["versions"].values() if v["true_from"]):
+                r = new.get(f"/dossiers/{d}/values", token, params={"true_at": day, "as_of": researched})
+                bad += (values_problems(r.json(), model.values(d, day, researched), d, day, researched)
+                        if r.status_code == 200 else [f"{d} values {day}: {r.status_code}"])
         if new.get("/changes", token).json() != {"changes": [], "has_more": False}:
             bad.append("feed not empty after import")
-        check("stage-2 import: every kept build answers as_of and /values", bad)
-        if held:
-            print(f"     held for a ruling (field learned_at in as_of): {len(held)}; e.g. {held[0][:300]}")
+        check("stage-2 import (C-01): one build, times from published_at, history, as_of, /values", bad)
 
     # ---- stage-3 round trip -------------------------------------------------------------
     mock.reset(0)
