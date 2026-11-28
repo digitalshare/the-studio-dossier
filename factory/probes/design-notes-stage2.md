@@ -13,6 +13,10 @@ each field; known, unknown, contested, building, failed, refused and uncertain d
 symbol and colour; quoted citations sit under their values; two columns on desktop, one on
 phone; loading, empty and not-found states are deliberate; people-first values.
 
+Re-checked on 4aae3e4 (the stage-2 head): the same probes pass (`probe_ui.py` 11/11,
+edges 32/32, `probe_ui_late.py` 8/8, 66 new screenshots with 0 automatic failures in
+`editor-scratch/shots-4aae3e4/`). N1 and N2 are still present.
+
 ## To fix
 
 - **N1 (S2-053, S2-054, R2.8/R2.17). A false statement while building and after a failed first

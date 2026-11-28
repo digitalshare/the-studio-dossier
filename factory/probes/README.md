@@ -87,3 +87,9 @@ weights; adding cases can push their page out of reach of every sensible query.
 - `probe_s2_corpus.py gen|run`: long pages without field phrases in their first 300 characters
   (ruling R2-1) and a crowded company with hidden research-cited pages (F1), with research
   answered 429 once or delayed.
+
+Stage-2 screens and final checks: `probe_ui.py --source STAGE1_URL`, `probe_ui_edges.py`
+(231 dossiers, hostile text, failed reads, 401), `probe_ui_late.py` (stale read after a
+202, `?next=`), `screens_review.py NEW_DIR` (then look at the screenshots; notes in
+`design-notes-stage2.md`), `probe_waits.py` (S2-021: build time outside 429 waits).
+Against stage 2, run `probe_stage1.py` with `--stage 2` so pages are judged by browser text.

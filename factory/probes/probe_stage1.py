@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from appendixa import FIELDS, Corpus, citation_problems
+from stage2 import Corpus2
 from common import NOW, PASSWORD, Mock, Service, args_parser, fixture, key
 
 D, E = "windrush-bakery.test", "mosaic-freight.test"
@@ -67,7 +68,8 @@ class Ctx:
         self.svc = Service(a.service)
         self.svc2 = Service(a.service2) if a.service2 else None
         self.mock = Mock(a.mock, a.token)
-        self.corpus = Corpus(a.corpus)
+        # stage 2 judges pages by their browser text (ruling B-03), stage 1 by served text
+        self.corpus = (Corpus2 if a.stage == 2 else Corpus)(a.corpus)
 
     def fresh(self, now=NOW):
         self.mock.reset()
@@ -1234,6 +1236,7 @@ def main():
     p = args_parser(__doc__)
     p.add_argument("-k", default="", help="only probes whose name contains this")
     p.add_argument("--slow", action="store_true")
+    p.add_argument("--stage", type=int, default=1, choices=(1, 2))
     a = p.parse_args()
     x = Ctx(a)
     failed = passed = skipped = 0
