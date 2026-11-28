@@ -131,3 +131,21 @@ reads), `probe_support_titles.py` (title vectors, inside the image), `probe_s3_f
 `probe_ui_s3_upgrade.py` (stage-2 browser session across the upgrade), `screens_exec.py`.
 Concurrency on the kernel route: `probe_r04.py` and `probe_plain_load.py` (answers must not
 depend on how many builds run).
+
+## Stage 4
+
+Oracle and model: `stage4.py` (lineage, own/lookalike kinds, origins, corroboration with
+standing origins, investors); rulings H-01..H-06 applied. Sample: matches key.json
+expected["4"] (96/96) and the supervisor's oracle-sample-s4.json.
+
+```sh
+python meter.py --stage 4 [--epoch N | --epoch-switch | --throttle | --weather] --json NEW.json
+python meter_batch.py [--epoch N] [--budget U] --json NEW.json   # one batch over the sample
+python probe_s4.py gen NEW_DIR; python probe_s4.py crafted NEW_DIR --service S --mock M
+python probe_s4.py sample --service S --mock M
+python probe_s4_batch.py --service S --mock M        # batches and provider failure
+python probe_s4_restart.py CONTAINER --service S     # kills with builds and batches running
+python probe_s4_upgrade.py --source1 U --source2 U --source3 U --service S --service2 S2
+python probe_s3_restart.py CONTAINER --stage 4       # H-12: an interrupted build ends failed
+```
+S3-KQ: `probe_r04.py` and `probe_together.py` with KERNEL_* set.

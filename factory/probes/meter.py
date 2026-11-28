@@ -20,6 +20,7 @@ import time
 from appendixa import FIELDS, Corpus, citation_problems, sentences, supported_value
 from stage2 import Corpus2, parse_published, rank_key
 from stage3 import FIELDS3, Corpus3, Model, dossier_problems, routed
+from stage4 import Corpus4, Model4, dossier_problems4
 from common import HERE, Mock, Service, args_parser, kinds
 
 
@@ -120,13 +121,14 @@ def judge3(corpus, body, domain, calls, epoch, model, spent):
     model.add(domain, body["researched_at"], spent, versions)
     build = model.current(domain)
     total = sum(b["spent"] for b in model.dossiers[domain]["builds"])
-    problems = dossier_problems(body, build, total)
+    four = isinstance(model, Model4)
+    problems = (dossier_problems4 if four else dossier_problems)(body, build, total)
     for f in FIELDS:  # S1-118: each excerpt was served to this build by the provider it names
         for c in body["fields"].get(f, {}).get("candidates", []):
             problems += [f"{f}: CITATION {c.get('url')} {p}"
                          for p in citation_problems(corpus, calls, domain, f, c.get("value"), c, (epoch,))]
     rows = {}
-    for f in FIELDS3:
+    for f in model.FIELDS:
         got, want = body["fields"].get(f, {}), build["fields"][f]
         value, status = got.get("value"), got.get("status")
         keys = sorted("|".join(str(c.get(k)) for k in ("title", "value", "url")) for c in got.get("candidates", []))
@@ -183,14 +185,14 @@ def run_pass(name, svc, mock, token, corpus, a, epoch, previous):
         late = mock.log()[len(calls):]
         units = sum(c["cost"] for c in calls)
         # S1-118: a build's citations are text served in that build
-        if a.stage == 3:
+        if a.stage >= 3:
             rows, problems = judge3(corpus, body, domain, calls, epoch, a.model, units)
         else:
             rows, problems = (judge2 if a.stage == 2 else judge)(corpus, body, domain, calls, epoch)
         if name == "refresh" and a.stage == 1:
             problems += reread_problems(domain, calls, previous[domain])
         if a.stage >= 2:
-            problems += gathering_problems(calls)
+            problems += gathering_problems(calls, a.stage == 4)
         previous[domain] = body
         if body["state"] != "ready":
             problems.append(f"state {body['state']}")
@@ -291,7 +293,7 @@ def renders(results):
           f"candidates returned {have} of {want}")
 
 
-def gathering_problems(calls):
+def gathering_problems(calls, originals_only=False):
     """Stage 2 rulings: research in every build (B-08), only browser text makes candidates so
     plain extracts are waste (B-03), and no page is read twice in one build."""
     out = []
@@ -308,7 +310,7 @@ def gathering_problems(calls):
                 out.append("a fifth kernel session was asked for while four were open (S2-014/020)")
         if c["method"] == "extract" and c["status"] == 200:
             asked += c["urls"]
-            if c["provider"] == "nimble" and c["cost"] == len(c["urls"]):
+            if c["provider"] == "nimble" and c["cost"] == len(c["urls"]) and not originals_only:
                 out.append(f"B-03: plain (not rendered) nimble extract of {c['urls']}")
     twice = sorted({u for u in asked if asked.count(u) > 1} | {u for u in loaded if loaded.count(u) > 1})
     if twice:
@@ -358,7 +360,7 @@ def main():
                    help="fault every kernel session open (render fallback, D-10)")
     p.add_argument("--throttle", action="store_true",
                    help="429 to the first attempt of each distinct nimble call (E1)")
-    p.add_argument("--stage", type=int, default=1, choices=(1, 2, 3))
+    p.add_argument("--stage", type=int, default=1, choices=(1, 2, 3, 4))
     p.add_argument("--epoch", type=int, default=0)
     p.add_argument("--epoch-switch", action="store_true",
                    help="build in epoch 0, switch the mock to epoch 1, refresh (S1-118/119, R-02)")
@@ -367,8 +369,8 @@ def main():
     p.add_argument("--no-refresh", action="store_true")
     p.add_argument("--json", help="write full results here (must not exist)")
     a = p.parse_args()
-    corpus = {1: Corpus, 2: Corpus2, 3: Corpus3}[a.stage](a.corpus)
-    a.model = Model()
+    corpus = {1: Corpus, 2: Corpus2, 3: Corpus3, 4: Corpus4}[a.stage](a.corpus)
+    a.model = Model4() if a.stage == 4 else Model()
     svc, mock = Service(a.service), Mock(a.mock, a.token)
     svc.reset()
     token = svc.login()

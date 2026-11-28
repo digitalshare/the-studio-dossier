@@ -55,6 +55,7 @@ def main():
     p = args_parser(__doc__)
     p.add_argument("container")
     p.add_argument("--rounds", type=int, default=8)
+    p.add_argument("--stage", type=int, default=3, choices=(3, 4))
     a = p.parse_args()
     svc, mock = Service(a.service, timeout=20), Mock(a.mock, a.token)
     failed = []
@@ -215,6 +216,7 @@ def main():
             sent[d] = (idem, r.status_code, r.json())
         time.sleep(pause)
         served = {d: svc.dossier(token, d)["spent_units"] for d in DOMAINS}
+        was_building = {d for d in DOMAINS if svc.dossier(token, d)["state"] == "building"}
         kill_and_start()
         time.sleep(1.5)  # calls the killed process had sent are answered (0.8 s delay) and logged
         before_replays = len(mock.log())
@@ -250,7 +252,8 @@ def main():
             except AssertionError as exc:
                 bad.append(f"pause {pause}: {exc}")
                 continue
-            if body["state"] != "ready":  # G-09 as clarified: an interrupted build keeps the outcome
+            want = "failed" if a.stage == 4 and d in was_building else "ready"
+            if body["state"] != want and not (a.stage == 4 and body["state"] == "ready"):  # H-12 replaces G-09
                 bad.append(f"pause {pause} {d}: state {body['state']}, want ready (it was ready before)")
             after = build(token, d)
             if after["state"] != "ready":

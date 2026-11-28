@@ -183,13 +183,23 @@ def same_value(one, other) -> bool:
 # ---- replaying builds -------------------------------------------------------------------
 
 class Model:
+    FIELDS = FIELDS3                       # stage4.Model4 overrides these four
+    choose = staticmethod(choose)
+
+    @staticmethod
+    def entry_type(field, old, new):
+        return entry_type(field, old, new)
+
+    def after_build(self, dossier, build, fields):
+        """Hook: derived keys that depend on the builds so far (stage 4)."""
+
     def __init__(self):
         self.dossiers = {}   # domain -> {"builds": [], "history": {field: []}, "first": {}}
         self.feed = []       # every change/correction entry of every dossier, in order
 
     def _dossier(self, domain):
         return self.dossiers.setdefault(domain, {
-            "builds": [], "history": {f: [] for f in FIELDS3}, "first": {}, "had_ready": False})
+            "builds": [], "history": {f: [] for f in self.FIELDS}, "first": {}, "had_ready": False})
 
     def add(self, domain: str, at: str, spent: int, versions: dict | None):
         """One completed build: `versions` is Corpus3.versions(), or None for a failed one."""
@@ -204,9 +214,9 @@ class Model:
             identity = (c["field"], c["title"], trimmed(c["value"]), c["url"], c["provider"])
             c["learned_at"] = d["first"].setdefault(identity, at)
             c["retrieved_at"] = at
-        fields = {f: choose(f, [c for c in candidates if c["field"] == f]) for f in FIELDS3}
+        fields = {f: self.choose(f, [c for c in candidates if c["field"] == f]) for f in self.FIELDS}
         previous = next((b["fields"] for b in reversed(d["builds"][:-1]) if b["ok"]), None)
-        for f in FIELDS3:
+        for f in self.FIELDS:
             new = fields[f]
             old = previous[f] if previous else None
             if old is None:
@@ -214,7 +224,7 @@ class Model:
             elif same_value_field(old["value"], new["value"]):
                 kind = None
             else:
-                kind = entry_type(f, old, new)
+                kind = self.entry_type(f, old, new)
             if kind:
                 d["history"][f].append({"type": kind, "value": new["value"],
                                         "true_from": new["true_from"], "learned_at": at,
@@ -223,11 +233,12 @@ class Model:
                     self.feed.append({"domain": domain, "field": f, "type": kind,
                                       "from": old["value"], "to": new["value"],
                                       "true_from": new["true_from"], "learned_at": at})
-        for f in FIELDS3:  # the selected value's learned_at: the build that selected it
+        for f in self.FIELDS:  # the selected value's learned_at: the build that selected it
             entries = [e for e in d["history"][f] if e["build"] < len(d["builds"])]
             fields[f]["learned_at"] = (entries[-1]["learned_at"]
                                        if fields[f]["value"] is not None else None)
         build["fields"] = fields
+        self.after_build(d, build, fields)
         build["versions"] = {u: {"true_from": v["true_from"],
                                  "candidates": [dict(c) for c in candidates if c["url"] == u]}
                              for u, v in versions.items()}
@@ -278,7 +289,7 @@ class Model:
                 if v["from"] is not None and v["from"] <= true_at
                 and (v["until"] is None or true_at < v["until"])
                 for c in v["candidates"]]
-        return {f: choose(f, [c for c in held if c["field"] == f]) for f in FIELDS3}
+        return {f: self.choose(f, [c for c in held if c["field"] == f]) for f in self.FIELDS}
 
     def true_at_dates(self, domain: str) -> list:
         """Every true_from this dossier ever saw, with the days around it, and two extremes."""
@@ -293,6 +304,8 @@ class Model:
 
 def same_value_field(old, new) -> bool:
     """Is a field's selected value unchanged (executives: the same titles and names)?"""
+    if isinstance(old, list) and isinstance(new, list) and all(isinstance(m, str) for m in old + new):
+        return old == new                                   # stage 4: investors, a list of names
     if isinstance(old, list) and isinstance(new, list):
         return ([(m["title"], trimmed(m["name"])) for m in old]
                 == [(m["title"], trimmed(m["name"])) for m in new])
@@ -324,16 +337,16 @@ def citation_check(got: list, expected: list, field: str) -> list:
     return bad
 
 
-def dossier_problems(body: dict, build: dict, spent: int, label: str = "") -> list:
+def dossier_problems(body: dict, build: dict, spent: int, label: str = "", names=FIELDS3) -> list:
     """A GET /dossiers/{domain} answer (current or as_of) against one ready model build."""
     bad = []
-    if list(body["fields"]) != list(FIELDS3):
+    if list(body["fields"]) != list(names):
         bad.append(f"fields {list(body['fields'])}")
     if body.get("spent_units") != spent:
         bad.append(f"spent_units {body.get('spent_units')} != {spent}")
     if when(body.get("researched_at")) != when(build["at"]):
         bad.append(f"researched_at {body.get('researched_at')} != {build['at']}")
-    for f in FIELDS3:
+    for f in names:
         got, want = body["fields"].get(f, {}), build["fields"][f]
         for member in ("value", "status", "true_from"):
             if got.get(member, "<absent>") != want[member]:
@@ -356,9 +369,9 @@ def dossier_problems(body: dict, build: dict, spent: int, label: str = "") -> li
 
 def history_problems(body: dict, model: Model, domain: str) -> list:
     bad = []
-    if body.get("domain") != domain or list(body.get("fields", {})) != list(FIELDS3):
+    if body.get("domain") != domain or list(body.get("fields", {})) != list(model.FIELDS):
         return [f"history shape {body.get('domain')} {list(body.get('fields', {}))}"]
-    for f in FIELDS3:
+    for f in model.FIELDS:
         theirs, mine = body["fields"][f], model.dossiers[domain]["history"][f]
         short = lambda e: (e.get("type"), str(e.get("value")), e.get("true_from"),  # noqa: E731
                            when(e.get("learned_at")))
@@ -394,9 +407,9 @@ def values_problems(body: dict, expected: dict, domain: str, true_at: str, as_of
     if body.get("domain") != domain or body.get("true_at") != true_at or "as_of" not in body \
             or (as_of and when(body["as_of"]) != when(as_of)):
         bad.append(f"values header {body.get('domain')} {body.get('true_at')} {body.get('as_of')}")
-    if list(body.get("fields", {})) != list(FIELDS3):
+    if list(body.get("fields", {})) != list(expected):
         return bad + [f"values fields {list(body.get('fields', {}))}"]
-    for f in FIELDS3:
+    for f in expected:
         got, want = body["fields"][f], expected[f]
         if set(got) != {"value", "true_from", "citations"}:
             bad.append(f"values {f}: members {sorted(got)} (G-12)")

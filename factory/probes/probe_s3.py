@@ -124,10 +124,13 @@ def shifted(stamp, hours=2):
 
 
 class Run:
+    model_class = Model                                  # probe_s4 swaps these two
+    compare = staticmethod(dossier_problems)
+
     def __init__(self, a, corpus):
         self.a, self.corpus = a, corpus
         self.svc, self.mock = Service(a.service, timeout=15), Mock(a.mock, a.token)
-        self.model = Model()
+        self.model = self.model_class()
         self.bad = []
         self.reads = 0
         self.mock.reset()
@@ -177,7 +180,7 @@ class Run:
             builds = self.model.dossiers[d]["builds"]
             if current:
                 body = self.svc.dossier(self.token, d)
-                bad += dossier_problems(body, current, sum(b["spent"] for b in builds), f"{d} current: ")
+                bad += self.compare(body, current, sum(b["spent"] for b in builds), f"{d} current: ")
             r = self.get(f"/dossiers/{d}/history")
             if r.status_code != 200:
                 bad.append(f"{d} history {r.status_code} {r.text[:150]}")
@@ -197,7 +200,7 @@ class Run:
                     body = r.json()
                     if body.get("state") != "ready":
                         bad.append(f"{d} as_of={stamp}: state {body.get('state')}")
-                    bad += dossier_problems(body, want[0], want[1], f"{d} as_of={stamp}: ")
+                    bad += self.compare(body, want[0], want[1], f"{d} as_of={stamp}: ")
             if grid:
                 for as_of in sorted(set(self.times)) + [None]:
                     effective = as_of or self.now
