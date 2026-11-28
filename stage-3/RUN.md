@@ -13,8 +13,9 @@ docker build -t dossier-stage2 . && docker run --rm -e PORT=8080 -p 8080:8080 do
 ```
 
 `GET http://localhost:8080/health` answers `{"status": "ok"}` within a couple of seconds.
-No manual setup: every dependency is installed during `docker build`, and all state is in
-memory inside the container.
+No manual setup: every dependency is installed during `docker build`. State is kept on the
+container's own filesystem (`/app/data`, no volume): it survives `docker kill` and
+`docker start` of the same container, and a new container starts empty.
 
 ### Beside the mock web
 
@@ -37,6 +38,7 @@ Against the live providers, pass a real `NIMBLE_API_KEY` and leave `NIMBLE_BASE_
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8080` | Port to listen on (`0.0.0.0`) |
+| `DOSSIER_DATA_DIR` | `/app/data` in the image | Where the state journal (SQLite) lives; unset: memory only |
 | `NIMBLE_API_KEY` | — | Nimble credential; without it builds end `failed` |
 | `NIMBLE_BASE_URL` | Nimble's live endpoint | Nimble endpoint (the mock's `/nimble` route in tests) |
 | `TAVILY_API_KEY` | — | Optional; enables Tavily as the domain-search fallback |
@@ -63,9 +65,18 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 - **Starlette on uvicorn (uvloop, httptools), one process, one event loop.** Up to 50
   requests in flight are served concurrently by asyncio; CPU-heavy work (password hashing)
   runs in worker threads so the loop stays responsive inside the 5 s request timeout.
-- **In-memory state.** The spec requires no persistence across restarts. One process with one
-  event loop makes every mutation between two `await`s atomic, which gives the
-  one-at-a-time semantics of spec §11 without a database or locks around plain reads.
+- **In-memory state, journalled to SQLite** (`dossier/journal.py`). Reads are served from
+  memory. One process with one event loop makes every mutation between two `await`s
+  atomic, which gives the one-at-a-time semantics of spec §11 without locks. Every write
+  is also committed to a SQLite file (stdlib `sqlite3`, WAL, `synchronous=FULL`) in one
+  transaction before the request is answered, so whatever was answered survives an abrupt
+  stop (stage 3, Restarts): users, tokens, stored idempotent responses, each dossier (its
+  stage-3 export shape, plus a running build's start and the spend a read already showed),
+  the feed and its counters, and the clock once set. Reset and import rewrite it in one
+  transaction. On start the file is loaded; a build that was running at the stop is closed
+  as a failed build at its own time with its spend (ruling G-09); the clock reads what it
+  read before (import never sets it). `DOSSIER_DATA_DIR` names the directory (the image
+  sets `/app/data`); unset, nothing is written (the in-process tests).
 - **scrypt** (stdlib `hashlib`) for passwords: no native build dependency, sized at
   n=2^14, r=8 (16 MiB, tens of ms per hash).
 
@@ -95,6 +106,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries, timing rules |
 | `dossier/research/kernel.py` | The shared pool of kernel browser sessions (the 1-unit page reader) and when it overflows |
 | `dossier/research/engine.py` | The research strategy: which call to make next, cheapest first |
+| `dossier/journal.py` | Durable state: the SQLite journal every write commits to before answering, and loading it at start |
 | `dossier/snapshot.py` | Export/import of the whole state (stage-3 shape, complete); import of our stage-1 and stage-2 exports |
 | `dossier/store.py` | The in-memory `State` (users, tokens, dossiers, stored responses) and the `Store` that swaps it |
 | `dossier/domains.py` | Domain normalisation and validation |

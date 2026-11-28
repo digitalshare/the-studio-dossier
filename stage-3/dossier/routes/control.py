@@ -54,8 +54,7 @@ async def reset(request: Request) -> Response:
     for entry, password_hash in zip(users, hashes):
         state.add_user(User(id=entry["id"], email=entry["email"],
                             display_name=entry["display_name"], password_hash=password_hash))
-    store.replace(state)
-    store.clock.set(now)
+    store.replace(state, now)
     return no_content()
 
 
@@ -67,6 +66,7 @@ async def set_clock(request: Request) -> Response:
         raise invalid("`now` must be an RFC 3339 timestamp with an explicit offset")
     if not store.clock.advance_to(when):
         raise invalid("`now` is earlier than the clock's current time")
+    store.state.persist(clock=when)
     return no_content()
 
 

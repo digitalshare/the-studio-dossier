@@ -45,7 +45,9 @@ async def signup(request: Request) -> Response:
     user = User(id=state.new_user_id(), email=email, display_name=display_name,
                 password_hash=password_hash)
     state.add_user(user)
-    return JsonResponse(_session(user, state.issue_token(user.id)), status_code=201)
+    token = state.issue_token(user.id)
+    state.persist(users=[user], tokens=[token])
+    return JsonResponse(_session(user, token), status_code=201)
 
 
 async def login(request: Request) -> Response:
@@ -59,4 +61,6 @@ async def login(request: Request) -> Response:
     user = state.find_by_email(email)
     if user is None or not await verify_password(password, user.password_hash):
         raise unauthenticated("wrong email or password")
-    return JsonResponse(_session(user, state.issue_token(user.id)))
+    token = state.issue_token(user.id)
+    state.persist(tokens=[token])
+    return JsonResponse(_session(user, token))

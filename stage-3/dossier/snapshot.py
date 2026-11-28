@@ -68,6 +68,17 @@ def _history_json(entry: HistoryEntry) -> dict[str, Any]:
             "citations": [{"url": u, "excerpt": x, "provider": p} for u, x, p in entry.citations]}
 
 
+def dossier_doc(dossier: Dossier) -> dict[str, Any]:
+    """A dossier as exported (and as the journal keeps it): as of its last completed build."""
+    return _dossier_json(dossier)
+
+
+def feed_doc(entry: FeedEntry) -> dict[str, Any]:
+    return {"seq": entry.seq, "domain": entry.domain, "field": entry.field, "type": entry.type,
+            "from": entry.before, "to": entry.after, "true_from": entry.true_from,
+            "learned_at": _time(entry.learned_at)}
+
+
 def _dossier_json(dossier: Dossier) -> dict[str, Any]:
     return {"id": dossier.id, "domain": dossier.domain, "outcome": dossier.outcome,
             "fields": _fields_json(dossier.fields),
@@ -96,9 +107,7 @@ def export_state(state: State, clock_now: datetime | None = None) -> dict[str, A
                            "path": scope[3], "request": r.request, "status": r.status,
                            "body": r.body} for scope, r in state.responses.items()],
             # stage 3
-            "feed": [{"seq": e.seq, "domain": e.domain, "field": e.field, "type": e.type,
-                      "from": e.before, "to": e.after, "true_from": e.true_from,
-                      "learned_at": _time(e.learned_at)} for e in state.feed],
+            "feed": [feed_doc(e) for e in state.feed],
             "next_seq": state.next_seq,
             "next_build_seq": state.next_build_seq,
             "clock": _time(clock_now),  # carried for completeness; import never applies it
@@ -314,6 +323,16 @@ def _stage3_dossier(raw: dict[str, Any]) -> Dossier:
     return dossier
 
 
+def dossier_from_doc(doc: dict[str, Any]) -> Dossier:
+    return _stage3_dossier(doc)
+
+
+def feed_from_doc(e: dict[str, Any]) -> FeedEntry:
+    return FeedEntry(e["seq"], e["domain"], e["field"], e["type"], e.get("from"), e.get("to"),
+                     _date_or_none(e.get("true_from"), "feed true_from"),
+                     _moment(e.get("learned_at"), "feed learned_at"))
+
+
 def import_state(envelope: dict[str, Any]) -> State:
     """A fresh ``State`` from an export; 422 ``validation_failed`` if it is not a valid one.
     The clock is never read from it."""
@@ -358,10 +377,7 @@ def import_state(envelope: dict[str, Any]) -> State:
                    and e.get("domain") in state.dossiers and e.get("field") in ALL_FIELDS
                    and e.get("type") in ("change", "correction"), "feed entry")
             last = e["seq"]
-            state.feed.append(FeedEntry(e["seq"], e["domain"], e["field"], e["type"],
-                                        e.get("from"), e.get("to"),
-                                        _date_or_none(e.get("true_from"), "feed true_from"),
-                                        _moment(e.get("learned_at"), "feed learned_at")))
+            state.feed.append(feed_from_doc(e))
     for r in _list_of_objects(raw, "responses"):
         scope = (r.get("user_id"), r.get("key"), r.get("method"), r.get("path"))
         _check(all(_is_str(p) for p in scope) and scope[0] in state.users

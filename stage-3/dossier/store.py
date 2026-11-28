@@ -35,6 +35,7 @@ class User:
 class RunningBuild:
     started_at: datetime  # the build's time: the clock when its request was received
     spent: int = 0        # units of the provider calls this build has made so far
+    persisted_spent: int = 0  # of which the journal holds (a served figure never falls)
 
 
 @dataclass
@@ -107,6 +108,14 @@ class State:
     feed: list[FeedEntry] = field(default_factory=list)  # in seq order
     next_seq: int = 1         # the change feed's next seq
     next_build_seq: int = 1   # the next completed build's place in build order
+    # The journal (dossier.journal.Journal) while this state is the service's; None for a
+    # state that was replaced, so its late writes never reach the disk.
+    journal: Any = None
+
+    def persist(self, **changed: Any) -> None:
+        """Commit what a request changed to the journal, if there is one (see journal.py)."""
+        if self.journal is not None:
+            self.journal.commit(self, **changed)
 
     # Users and tokens
 
@@ -140,13 +149,27 @@ class State:
 
 
 class Store:
-    """The process-wide holder of the current state and the clock."""
+    """The process-wide holder of the current state and the clock (and the journal that
+    keeps both on disk, when there is one)."""
 
-    def __init__(self) -> None:
+    def __init__(self, journal: Any = None) -> None:
         self.state = State()
         self.clock = Clock()
+        self.journal = journal
+        if journal is not None:
+            self.state, clock = journal.load()
+            if clock is not None:
+                self.clock.set(clock)  # a restart restores the clock (never an import)
+            self.state.journal = journal
 
-    def replace(self, state: State) -> None:
+    def replace(self, state: State, clock: datetime | None = None) -> None:
+        """Reset (which also sets the clock) or import (which never does): durable as a
+        whole before it takes effect."""
+        if self.journal is not None:
+            self.journal.replace(state, clock)
         old, self.state = self.state, state
+        state.journal, old.journal = self.journal, None
+        if clock is not None:
+            self.clock.set(clock)
         old.cancel_builds()
 

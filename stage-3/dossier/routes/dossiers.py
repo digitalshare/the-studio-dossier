@@ -125,6 +125,14 @@ def _as_of(request: Request) -> tuple[str, Fraction] | None:
     return text, moment
 
 
+def _keep_served_spend(state: State, dossiers: list[Dossier]) -> None:
+    """Before a read shows a running build's spend, put it on disk: after a restart
+    spent_units never falls below a figure already served (ruling G-09)."""
+    unsaved = [d for d in dossiers if d.build is not None and d.build.spent > d.build.persisted_spent]
+    if unsaved:
+        state.persist(dossiers=unsaved)
+
+
 def _dossier_or_404(state: State, raw_domain: str) -> Dossier:
     dossier = state.dossiers.get(_domain_or_422(raw_domain))
     if dossier is None:
@@ -158,10 +166,14 @@ async def create_dossier(request: Request) -> Response:
     domain = _domain_or_422(required_str(body, "domain"))
     dossier = state.dossiers.get(domain)
     if dossier is not None:
-        return idempotency.remember(state, scope, identity, 200, _summary(dossier))
+        response = idempotency.remember(state, scope, identity, 200, _summary(dossier))
+        state.persist(responses=[scope])
+        return response
     dossier = state.add_dossier(domain)
     start_build(state, dossier, received, engine)
-    return idempotency.remember(state, scope, identity, 202, _summary(dossier))
+    response = idempotency.remember(state, scope, identity, 202, _summary(dossier))
+    state.persist(dossiers=[dossier], responses=[scope])  # created, building and answered
+    return response
 
 
 async def refresh_dossier(request: Request, raw_domain: str) -> Response:
@@ -180,7 +192,9 @@ async def refresh_dossier(request: Request, raw_domain: str) -> Response:
         raise not_found("no dossier for this domain")
     if dossier.build is None:
         start_build(state, dossier, received, engine)
-    return idempotency.remember(state, scope, None, 202, _summary(dossier))
+    response = idempotency.remember(state, scope, None, 202, _summary(dossier))
+    state.persist(dossiers=[dossier], responses=[scope])
+    return response
 
 
 async def get_dossier(request: Request, raw_domain: str) -> Response:
@@ -192,6 +206,7 @@ async def get_dossier(request: Request, raw_domain: str) -> Response:
     if dossier is None:
         raise not_found("no dossier for this domain")
     if as_of is None:
+        _keep_served_spend(state, [dossier])
         return JsonResponse(_detail(dossier))
     build = timeline.snapshot_build(dossier.builds, as_of[1])
     if build is None:
@@ -274,6 +289,7 @@ async def list_dossiers(request: Request) -> Response:
 
     listed = sorted((d for d in state.dossiers.values() if matches(d)), key=lambda d: d.domain)
     page = listed[offset:offset + limit]
+    _keep_served_spend(state, page)
     items = [{**_summary(d), "legal_name": _legal_name(d),
               "researched_at": format_rfc3339(d.researched_at), "spent_units": d.spent_units}
              for d in page]

@@ -17,6 +17,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from dossier.errors import ApiError, error_response
+from dossier.journal import Journal, data_dir
 from dossier.research import ResearchEngine, default_engine
 from dossier.routes import auth, control, dossiers, screens
 from dossier.store import Store
@@ -108,6 +109,7 @@ def create_app(engine: ResearchEngine | None = None) -> Starlette:
         middleware=[Middleware(_Guard)],
     )
     app.router.redirect_slashes = False  # "/health/" is an unknown route, not a redirect
-    app.state.store = Store()
+    directory = data_dir()
+    app.state.store = Store(Journal(directory) if directory else None)
     app.state.engine = engine if engine is not None else default_engine()
     return app

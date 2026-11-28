@@ -75,6 +75,7 @@ def finish(state: State, dossier: Dossier, run: RunningBuild, result: ResearchRe
     if not result.succeeded:
         dossier.outcome = "failed"
         dossier.builds.append(record)
+        state.persist(dossiers=[dossier])
         return
     record.fields, record.pages = dict(result.fields), dict(result.pages)
     first = not dossier.has_ready_build()
@@ -86,6 +87,7 @@ def finish(state: State, dossier: Dossier, run: RunningBuild, result: ResearchRe
     for name, found in record.fields.items():
         for candidate in found:
             dossier.first_seen.setdefault(identity(name, candidate), run.started_at)
+    added = []
     for name in ALL_FIELDS:  # §4 order, then executives: the feed's order within a build
         after = dossier.field_view(name)
         kind = ("initial" if after.value is not None else None) if first \
@@ -96,7 +98,9 @@ def finish(state: State, dossier: Dossier, run: RunningBuild, result: ResearchRe
                                                   run.started_at, citations_of(after.citations),
                                                   record.seq))
         if kind != "initial":
-            state.feed.append(FeedEntry(state.next_seq, dossier.domain, name, kind,
-                                        before[name].value, after.value, after.true_from,
-                                        run.started_at))
+            added.append(FeedEntry(state.next_seq, dossier.domain, name, kind,
+                                   before[name].value, after.value, after.true_from,
+                                   run.started_at))
             state.next_seq += 1
+    state.feed.extend(added)
+    state.persist(dossiers=[dossier], feed=added)

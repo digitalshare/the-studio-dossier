@@ -18,6 +18,9 @@ RUN pip install -r requirements.txt -c constraints.txt
 
 COPY dossier ./dossier
 
-ENV PORT=8080
+# State is kept on the container's own filesystem (no volume): it survives a restart of
+# this container, and a new container starts empty.
+ENV PORT=8080 \
+    DOSSIER_DATA_DIR=/app/data
 EXPOSE 8080
 CMD ["python", "-m", "dossier"]
