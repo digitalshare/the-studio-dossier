@@ -1,0 +1,7 @@
+# Runtime dependencies. Exact versions tested are pinned in constraints.txt.
+# `browser`: the Playwright client, to drive kernel sessions over CDP (no local browser).
+webrouter[search,extract,research,browser]>=0.12.0
+# Nimble's SDK on its aiohttp transport (httpx's pool scales badly at hundreds of requests).
+nimble-python[aiohttp]
+starlette>=1.0
+uvicorn[standard]>=0.30

@@ -1,0 +1,197 @@
+"""Kernel browser sessions shared by every build: the cheaper reader of a page's browser text
+(1 unit a page against 3 for a Nimble render; stage-2 ruling B-10).
+
+At most ``MAX_SESSIONS`` sessions are open across the whole service (stage 2, browser
+vendors). Each loads one page at a time; a read waits for a free session, or opens one
+while fewer are open. The gateway falls back to a Nimble render when the pool can't serve
+a read: kernel is not configured, an open was refused (the pool then rests for
+``OPEN_COOLDOWN``), a session died, the text does not look like a page's text, or the
+expected wait for a session is longer than ``MAX_QUEUE_WAIT`` or ``MAX_WAITING`` reads already
+wait (so a burst of builds never queues past the 10 s bound; the overflow goes to render).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import os
+import time
+from collections import deque
+from typing import Any
+
+log = logging.getLogger("dossier.research")
+
+KERNEL_COST = 1          # units per page loaded in a session (opening a session is free)
+MAX_SESSIONS = 4         # sessions open at once, across all builds
+MAX_QUEUE_WAIT = 2.0     # seconds a read may expect to wait for a session; beyond, render
+MAX_WAITING = 16         # reads waiting for a session at once: one build's reads fit, a
+                         # burst of builds overflows to render
+OPEN_COOLDOWN = 30.0     # after a refused open, the pool is not used for this long
+BUSY_COOLDOWN = 1.1      # after an open answered 429 (sessions busy), only this long
+IDLE_RELEASE = 20.0      # a session idle this long is released
+LOAD_TIMEOUT = 15.0      # seconds for one page's load and read
+
+
+def kernel_configured() -> bool:
+    """Kernel is used only when the deployment names it (KERNEL_* variables)."""
+    return bool(os.environ.get("KERNEL_API_KEY") or os.environ.get("KERNEL_BASE_URL"))
+
+
+class KernelUnavailable(Exception):
+    """The pool cannot serve this read; the caller reads the page another way."""
+
+
+class KernelPool:
+    """The service's kernel sessions. Created on the serving event loop, used only from it."""
+
+    def __init__(self, router: Any) -> None:
+        self._router = router
+        self._idle: list[Any] = []
+        self._open = 0
+        self._waiters: deque[asyncio.Future[Any]] = deque()
+        self._rest_until = 0.0
+        self._load_times: deque[float] = deque(maxlen=50)
+        self._last_used: dict[int, float] = {}
+
+    def usable(self) -> bool:
+        return time.monotonic() >= self._rest_until
+
+    def expected_wait(self) -> float:
+        """Seconds a new read would expect to wait for a session; infinite once
+        ``MAX_WAITING`` reads wait (a longer queue is a burst that kernel cannot absorb in
+        time: those reads go to render)."""
+        if self._idle or self._open < MAX_SESSIONS:
+            return 0.0
+        if len(self._waiters) >= MAX_WAITING:
+            return math.inf
+        per_load = sorted(self._load_times)[len(self._load_times) // 2] if self._load_times else 0.5
+        return math.ceil((len(self._waiters) + 1) / MAX_SESSIONS) * per_load
+
+    async def acquire(self, wait_limit: float) -> Any:
+        """A session for one load: an idle one, a newly opened one while fewer than
+        ``MAX_SESSIONS`` are open, or the next one given back, waiting at most
+        ``wait_limit`` seconds. The caller must hand it back with ``give_back`` on every
+        exit. Cancellation never loses a session: one handed over meanwhile goes back."""
+        deadline = time.monotonic() + wait_limit
+        while True:
+            if not self.usable():
+                raise KernelUnavailable("kernel is resting after a refused open")
+            if self._idle:
+                return self._idle.pop()
+            if self._open < MAX_SESSIONS:
+                self._open += 1
+                try:
+                    return await self._router.open_browser("kernel")
+                except asyncio.CancelledError:
+                    self._open -= 1
+                    self._wake_one(None)
+                    raise
+                except Exception as exc:  # noqa: BLE001 - any refusal: read another way
+                    self._open -= 1
+                    self._refused(exc)
+                    raise KernelUnavailable(f"kernel open refused: {exc}") from exc
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise KernelUnavailable("no kernel session free in time")
+            waiter = asyncio.get_running_loop().create_future()
+            self._waiters.append(waiter)
+            try:
+                await asyncio.wait({waiter}, timeout=left)
+            except asyncio.CancelledError:
+                self._abandon(waiter)
+                raise
+            if not waiter.done():
+                self._abandon(waiter)
+                raise KernelUnavailable("no kernel session free in time")
+            if waiter in self._waiters:
+                self._waiters.remove(waiter)
+            handle = waiter.result()
+            if handle is not None:
+                return handle
+            # None: a session ended; loop to open a new one or wait again
+
+    def _abandon(self, waiter: asyncio.Future[Any]) -> None:
+        """A waiter gives up (cancelled or out of time): a session already handed to it goes
+        back to the pool."""
+        if waiter in self._waiters:
+            self._waiters.remove(waiter)
+        if waiter.done() and not waiter.cancelled():
+            handle = waiter.result()
+            if handle is not None:
+                self.give_back(handle, healthy=True)
+            else:
+                self._wake_one(None)
+        else:
+            waiter.cancel()
+
+    def _refused(self, exc: Exception) -> None:
+        """An open was refused. With other sessions open the pool goes on serving with
+        those; with none, it rests (briefly when the vendor only said it is busy)."""
+        if self._open > 0:
+            return
+        busy = getattr(exc, "status_code", None) == 429 or "429" in str(exc)
+        self._rest_until = time.monotonic() + (BUSY_COOLDOWN if busy else OPEN_COOLDOWN)
+        self._wake_all()
+
+    def give_back(self, handle: Any, healthy: bool, took: float | None = None) -> None:
+        """Return a session after one load; an unhealthy one is released and not reused."""
+        if took is not None:
+            self._load_times.append(took)
+        if not healthy:
+            self._last_used.pop(id(handle), None)
+            asyncio.ensure_future(self._retire(handle))
+            return
+        while self._waiters:
+            waiter = self._waiters.popleft()
+            if not waiter.done():
+                waiter.set_result(handle)
+                return
+        self._idle.append(handle)
+        now = time.monotonic()
+        self._last_used[id(handle)] = now
+        asyncio.get_running_loop().call_later(IDLE_RELEASE, self._expire, handle, now)
+
+    async def goto(self, handle: Any, url: str) -> int | None:
+        """Load ``url``; the HTTP status of its response (None when there was none)."""
+        state = await handle.goto(url, timeout=LOAD_TIMEOUT)
+        return state.status_code
+
+    async def read(self, handle: Any) -> str:
+        """The loaded page's browser text."""
+        document = await handle.read(format="text", timeout=LOAD_TIMEOUT)
+        return document.content or ""
+
+    def _expire(self, handle: Any, used: float) -> None:
+        if handle in self._idle and self._last_used.get(id(handle)) == used:
+            self._idle.remove(handle)
+            self._last_used.pop(id(handle), None)
+            asyncio.ensure_future(self._retire(handle))
+
+    async def _retire(self, handle: Any) -> None:
+        """Release a session, and only then free its place: the vendor counts a session
+        until its release arrives, so opening a replacement earlier could be refused."""
+        try:
+            await self._release(handle)
+        finally:
+            self._open -= 1
+            self._wake_one(None)
+
+    def _wake_one(self, value: Any) -> None:
+        while self._waiters:
+            waiter = self._waiters.popleft()
+            if not waiter.done():
+                waiter.set_result(value)
+                return
+
+    def _wake_all(self) -> None:
+        while self._waiters:
+            waiter = self._waiters.popleft()
+            if not waiter.done():
+                waiter.set_result(None)
+
+    @staticmethod
+    async def _release(handle: Any) -> None:
+        try:
+            await handle.release()
+        except Exception:  # noqa: BLE001 - a session that is already gone needs no release
+            log.debug("kernel session release failed", exc_info=True)
