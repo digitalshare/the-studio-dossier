@@ -110,7 +110,7 @@ export function renderDossier(app, domain) {
           h("a", { class: "button", href: `/dossiers/${encodeURIComponent(d.domain)}/evidence`, testid: "dossier-evidence-link" },
             "All evidence")),
         actionSlot),
-      h("section", { class: "fields" }, FIELDS.map(([name, label]) => fieldCard(name, label, d.fields[name]))));
+      h("section", { class: "fields" }, FIELDS.map(([name, label]) => fieldCard(name, label, d.fields[name], d))));
     // Redrawing while building must not take keyboard focus away from the user's control.
     if (focused) document.getElementById(focused)?.focus();
   }
@@ -139,7 +139,13 @@ export function showNormalisedUrl(domain, suffix) {
   if (location.pathname !== wanted) history.replaceState(null, "", wanted);
 }
 
-function fieldCard(name, label, field) {
+// What an empty field says: it depends on whether any research has completed yet.
+function noValueText(d) {
+  if (d.researched_at) return "Not found in the sources read";
+  return d.state === "building" ? "Researching…" : "Not researched yet";
+}
+
+function fieldCard(name, label, field, d) {
   const candidates = field.candidates || []; // a stage-1 API sends none (ruling B-21)
   const hasValue = field.value !== null && field.value !== undefined;
   return h("article", { class: "field", testid: `field-${name}`, dataset: { status: field.status } },
@@ -149,7 +155,7 @@ function fieldCard(name, label, field) {
     hasValue
       ? h("p", { class: "field-value break", testid: `field-value-${name}`, dataset: { value: dataValue(field.value) } },
         value(name, field.value))
-      : h("p", { class: "field-none" }, "Not found in the sources read"),
+      : h("p", { class: "field-none" }, noValueText(d)),
     field.status === "contested"
       ? h("p", { class: "muted", testid: `field-contested-${name}` },
         `Sources disagree: ${new Set(candidates.map((c) => dataValue(c.value).trim())).size} different values. `,
@@ -163,13 +169,15 @@ function fieldCard(name, label, field) {
       h("div", { class: "meta" },
         // a stable id keeps keyboard focus on the link when a poll redraws the dossier
         safeLink(c.url, c.url, { class: "break", id: `citation-link-${name}-${i + 1}` }),
-        h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`),
-        sourceKind(candidates, c))))));
+        sourceFacts(candidates, c))))));
 }
 
-function sourceKind(candidates, citation) {
+// Kind, provider and publication time, in the same order and words as the evidence screen.
+// A stage-1 API sends no candidates, so only the provider is known then (ruling B-21).
+function sourceFacts(candidates, citation) {
+  const provider = h("span", { class: "badge" }, `via ${providerLabel(citation.provider)}`);
   const match = candidates.find((c) => c.url === citation.url && c.excerpt === citation.excerpt);
-  if (!match) return null;
-  return [h("span", { class: "badge" }, kindLabel(match.kind)),
-    match.published_at ? h("span", {}, `published ${when(match.published_at)}`) : null];
+  if (!match) return provider;
+  return [h("span", { class: "badge" }, kindLabel(match.kind)), provider,
+    h("span", {}, match.published_at ? `published ${when(match.published_at)}` : "no publication date")];
 }

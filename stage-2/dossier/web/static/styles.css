@@ -63,6 +63,8 @@ p { margin: 0 0 var(--space-3); }
   padding: var(--space-4); margin-bottom: var(--space-4);
 }
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.section-head { margin-bottom: var(--space-3); }
+.section-head > h1, .section-head > h2 { margin: 0; }
 
 /* Forms and buttons */
 .form { display: grid; gap: var(--space-3); max-width: 420px; }
@@ -159,6 +161,8 @@ input[type="text"], input[type="email"], input[type="password"], input[type="sea
 .contested-item a { display: block; text-decoration: none; color: var(--ink); }
 .values { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .value-pill { background: var(--contested-bg); color: var(--contested); border-radius: 6px; padding: 2px 8px; font-weight: 600; }
+.value-pill.selected { background: var(--known-bg); color: var(--known); border: 1px solid var(--known); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (max-width: 480px) {
   .page { padding: var(--space-4) var(--space-3) var(--space-5); }

@@ -40,7 +40,7 @@ export async function renderContested(app) {
           h("strong", { class: "break" }, d.domain),
           h("span", {}, label, " ", h("span", { class: "muted mono" }, `(${name})`))),
         h("p", { class: "muted" }, "Selected: ", h("strong", {}, value(name, field.value))),
-        h("div", { class: "values" }, distinct.map((v) => pill(name, v))))));
+        h("div", { class: "values" }, distinct.map((v) => pill(name, v, dataValue(v).trim() === dataValue(field.value).trim()))))));
     }
   }
   replace(app,
@@ -54,11 +54,13 @@ export async function renderContested(app) {
 }
 
 // A candidate value, formatted, with the API text beside it when formatting changed it.
-function pill(name, raw) {
+function pill(name, raw, selected) {
   const shown = value(name, raw);
   const text = dataValue(raw);
-  return h("span", { class: "value-pill break" }, shown,
-    shown === text ? null : h("span", { class: "muted mono" }, ` (${text})`));
+  return h("span", { class: `value-pill break${selected ? " selected" : ""}` },
+    selected ? "✓ " : null, shown,
+    shown === text ? null : h("span", { class: "muted mono" }, ` (${text})`),
+    selected ? h("span", { class: "visually-hidden" }, " (selected)") : null);
 }
 
 function failed(app, message) {
