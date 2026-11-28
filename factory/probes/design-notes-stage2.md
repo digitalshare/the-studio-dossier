@@ -1,5 +1,18 @@
 # Stage-2 screen review (editor)
 
+## Status at fda5df3 (accepted)
+
+- **N1 fixed:** "Researching..." during a first build, "Not researched yet" after a failed first
+  build, "Not found in the sources read" once a build has completed (also while refreshing and
+  after a failed refresh). `probe_ui_notes.py`; shots `fda5df3-phone-27-dossier-building.png`,
+  `fda5df3-desktop-22-dossier-failed.png`.
+- **N2 fixed:** 12 px between the evidence header and its paragraph. `fda5df3-phone-30-evidence.png`.
+- **N3 fixed:** the selected pill has a check mark, border and colour. `fda5df3-phone-40-contested.png`.
+- **N4 fixed:** dossier citations use the evidence screen's order and words.
+- **N5 open**, optional, accepted by the producer as a known minor gap.
+
+The sections below are the review as first written, against 547192f.
+
 Revision 547192f, 375x812 and 1440x900, 66 full-page screenshots (`screens_review.py`) against
 `factory/ledger/stage-2-screens-checklist.md`. All screenshots are in
 `band-work/editor-scratch/shots-547192f-b/`; the ones the notes name are copied to `shots-stage2/`.

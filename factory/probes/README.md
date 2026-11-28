@@ -93,3 +93,4 @@ Stage-2 screens and final checks: `probe_ui.py --source STAGE1_URL`, `probe_ui_e
 202, `?next=`), `screens_review.py NEW_DIR` (then look at the screenshots; notes in
 `design-notes-stage2.md`), `probe_waits.py` (S2-021: build time outside 429 waits).
 Against stage 2, run `probe_stage1.py` with `--stage 2` so pages are judged by browser text.
+`probe_ui_notes.py` checks design notes N1-N4 in the page.
