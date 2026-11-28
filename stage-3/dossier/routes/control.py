@@ -72,7 +72,7 @@ async def set_clock(request: Request) -> Response:
 
 async def export(request: Request) -> Response:
     store: Store = request.app.state.store
-    return JsonResponse(export_state(store.state))
+    return JsonResponse(export_state(store.state, store.clock.now()))
 
 
 async def import_(request: Request) -> Response:

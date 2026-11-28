@@ -272,12 +272,16 @@ class Gateway:
         """Units one page's browser text is expected to cost now."""
         return KERNEL_COST if self._kernel is not None and self._kernel.usable() else RENDER_COST
 
-    async def read_page(self, url: str) -> tuple[str | None, str]:
+    async def read_page(self, url: str, last_reader: str | None = None) -> tuple[str | None, str]:
         """A page's browser text and the provider that served it: a kernel session when
         one can serve it soon, else (and when the session fails or its text does not look
-        like a page's) a Nimble render. Raises CallFailed when no reader answered."""
+        like a page's) a Nimble render. A page an earlier build read through render is
+        rendered again: the provider is part of a candidate's identity (stage 3,
+        learned_at), so the reader changes only when one is unavailable. Raises
+        CallFailed when no reader answered."""
         pool = self._kernel
-        if pool is not None and pool.usable() and pool.expected_wait() <= MAX_QUEUE_WAIT:
+        if (pool is not None and last_reader != "nimble" and pool.usable()
+                and pool.expected_wait() <= MAX_QUEUE_WAIT):
             # Sessions can all end at once (the vendor restarts or resets them): try past
             # every stale one to a freshly opened session before rendering.
             for _ in range(MAX_SESSIONS + 1):

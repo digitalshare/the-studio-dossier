@@ -37,7 +37,8 @@ from dataclasses import dataclass
 from typing import Any, Awaitable
 from urllib.parse import urlsplit
 
-from dossier.research import FIELD_NAMES, BuildJob, ResearchResult
+from dossier.research import (EXECUTIVES, FIELD_NAMES, SUPPORT_FIELDS, BuildJob,
+                              ResearchResult)
 from dossier.research.evidence import Evidence, supported_sentences
 from dossier.research.gateway import (BUDGET_UNITS, PROVIDER_SLOTS, RESEARCH_COST,
                                       SEARCH_COST, CallFailed, Gateway, Hit)
@@ -56,12 +57,17 @@ FIELD_QUERY_TERMS: dict[str, str] = {
     "founded_year": "founded established incorporated founding",
     "headcount_range": "employees employs staff headcount workforce people",
     "funding_total": "raised funding investment invested",
+    # Stage 3: one search aimed at all three executive titles (often one team page).
+    EXECUTIVES: "CFO COO CTO chief financial operating technology officer",
 }
 FIELD_KEYWORD: dict[str, str] = {
     "legal_name": "registered", "hq_city": "headquartered", "ceo": "CEO",
     "founded_year": "founded", "headcount_range": "employees", "funding_total": "raised",
+    EXECUTIVES: "CFO",
 }
-assert set(FIELD_QUERY_TERMS) == set(STATEMENT_PHRASES) == set(FIELD_KEYWORD)
+AIMED_AT: tuple[str, ...] = (*FIELD_NAMES, EXECUTIVES)  # one aimed search each
+assert set(FIELD_QUERY_TERMS) == set(FIELD_KEYWORD) == set(AIMED_AT)
+assert set(STATEMENT_PHRASES) == set(SUPPORT_FIELDS)
 LITE = SEARCH_COST[("nimble", "lite")]
 # Units kept back for the pages the research cites until it answers (rulings B-07, B-19:
 # those pages are read first, and some are found no other way): six renders.
@@ -120,13 +126,17 @@ class _Build:
         self.queries: set[str] = set()
         self.blind_reads = 0
         self.researched = False                  # the research has answered or failed
-        self.previous = {c.url for found in job.previous.values() for c in found}
+        # Pages the last ready build drew candidates from (B-06), and every page an earlier
+        # ready build read (G-10): due when this build finds them, never blind reads.
+        self.previous = ({c.url for found in job.previous.values() for c in found}
+                         | set(job.known_pages))
         words = [re.escape(w) for w in self.company.name.split()]
         self._url_name = re.compile(r"(?<![a-z0-9])" + r"(?:-|_|\+|%20)".join(words)
                                     + r"(?![a-z0-9])", re.IGNORECASE)
 
     def _publish(self) -> None:
         self.job.fields = self.evidence.candidates()
+        self.job.pages = dict(self.evidence.pages)
 
     # Steps
 
@@ -139,13 +149,13 @@ class _Build:
             await asyncio.gather(self._domain_search(),
                                  self._search(self._combined_query()))
             aimed = self._searches([self._aimed_query(self.company.domain, f)
-                                    for f in FIELD_NAMES])  # reserves before the reads
+                                    for f in AIMED_AT])  # reserves before the reads
             await asyncio.gather(aimed, self._read_queue())
             await research
             await self._read_queue()
-            if self.settings.name_searches and self._room() >= len(FIELD_NAMES) + self.gw.read_cost():
+            if self.settings.name_searches and self._room() >= len(AIMED_AT) + self.gw.read_cost():
                 name = self.company.name.title()
-                await self._searches([self._aimed_query(name, f) for f in FIELD_NAMES],
+                await self._searches([self._aimed_query(name, f) for f in AIMED_AT],
                                      keep=self.gw.read_cost())
             await self._read_queue(blind=True)
         finally:
@@ -193,7 +203,7 @@ class _Build:
         return asyncio.gather(*(self._search(q, reserved=True) for q in chosen))
 
     def _combined_query(self) -> str:
-        return " ".join([self.company.domain, *(FIELD_KEYWORD[f] for f in FIELD_NAMES)])
+        return " ".join([self.company.domain, *(FIELD_KEYWORD[f] for f in AIMED_AT)])
 
     @staticmethod
     def _aimed_query(subject: str, field: str) -> str:
@@ -226,7 +236,8 @@ class _Build:
                 if url not in rank or key < rank[url]:
                     rank[url] = key
         candidates = [u for u in dict.fromkeys([*self.cited, *rank]) if u not in self.read]
-        signalled = [u for u in candidates if u in self.cited or self._signalled(u)]
+        signalled = [u for u in candidates
+                     if u in self.cited or u in self.previous or self._signalled(u)]
         signalled.sort(key=lambda u: (u not in self.cited, u not in self.previous,
                                       -self._promise(u), not self._own_host(u),
                                       rank.get(u, (0, 0))))
@@ -237,7 +248,8 @@ class _Build:
             return [u for u in signalled if due(u)]
         if not self.settings.read_unpromising:  # own-host pages stay
             signalled = [u for u in signalled if due(u) or self._own_host(u)]
-        others = [u for u in candidates if u not in self.cited and not self._signalled(u)]
+        others = [u for u in candidates if u not in self.cited and u not in self.previous
+                  and not self._signalled(u)]
         others.sort(key=lambda u: (u not in self.previous, rank.get(u, (0, 0))))  # B-06
         if self.settings.max_blind_reads >= 0:
             others = others[:max(0, self.settings.max_blind_reads - self.blind_reads)]
@@ -255,7 +267,7 @@ class _Build:
 
     async def _read_one(self, url: str) -> None:
         try:
-            text, provider = await self.gw.read_page(url)
+            text, provider = await self.gw.read_page(url, self.job.known_pages.get(url))
         except CallFailed as exc:
             log.info("%s: %s", self.company.domain, exc)
             self.read.discard(url)  # not read: a later step may try again
@@ -276,7 +288,7 @@ class _Build:
         if hit is None:
             return 0
         sentences = snippet_sentences(hit.snippet)
-        if any(supported_values(s, self.company, FIELD_NAMES) for s in sentences):
+        if any(supported_values(s, self.company, SUPPORT_FIELDS) for s in sentences):
             return 2
         return 1 if _STATEMENT_ANY.search(hit.snippet) else 0
 

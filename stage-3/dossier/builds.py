@@ -10,8 +10,10 @@ import asyncio
 import logging
 from datetime import datetime
 
-from dossier.research import BuildJob, ResearchEngine, ResearchResult
+from dossier.research import ALL_FIELDS, BuildJob, ResearchEngine, ResearchResult
 from dossier.store import Dossier, RunningBuild, State
+from dossier.timeline import (BuildRecord, FeedEntry, HistoryEntry, citations_of, entry_type,
+                              identity)
 
 log = logging.getLogger("dossier.builds")
 
@@ -26,18 +28,19 @@ def start_build(state: State, dossier: Dossier, at: datetime, engine: ResearchEn
     build of it is running."""
     run = RunningBuild(started_at=at)
     dossier.build = run
-    task = asyncio.get_running_loop().create_task(_run(dossier, run, engine))
+    task = asyncio.get_running_loop().create_task(_run(state, dossier, run, engine))
     state.tasks.add(task)
     task.add_done_callback(state.tasks.discard)
 
 
-async def _run(dossier: Dossier, run: RunningBuild, engine: ResearchEngine) -> None:
+async def _run(state: State, dossier: Dossier, run: RunningBuild, engine: ResearchEngine) -> None:
     def record_spend(units: int) -> None:
         if units < 0:  # a cost once recorded is never refunded (spent_units never falls)
             raise ValueError("spend must not be negative")
         run.spent += units
 
-    job = BuildJob(domain=dossier.domain, previous=dict(dossier.fields), record_spend=record_spend)
+    job = BuildJob(domain=dossier.domain, previous=dict(dossier.fields), record_spend=record_spend,
+                   known_pages=_known_pages(dossier))
     try:
         result = await asyncio.wait_for(engine.research(job), BUILD_DEADLINE_SECONDS)
     except asyncio.TimeoutError:
@@ -48,15 +51,52 @@ async def _run(dossier: Dossier, run: RunningBuild, engine: ResearchEngine) -> N
     except Exception:  # noqa: BLE001 - a build must always end ready or failed
         log.exception("build of %s raised", dossier.domain)
         result = job.result()
-    _finish(dossier, run, result)
+    finish(state, dossier, run, result)
 
 
-def _finish(dossier: Dossier, run: RunningBuild, result: ResearchResult) -> None:
+def _known_pages(dossier: Dossier) -> dict[str, str]:
+    """Every page an earlier ready build read, with the provider of its latest read."""
+    known: dict[str, str] = {}
+    for build in dossier.builds:
+        for url, (_true_from, provider) in build.pages.items():
+            known[url] = provider
+    return known
+
+
+def finish(state: State, dossier: Dossier, run: RunningBuild, result: ResearchResult) -> None:
+    """Complete a build: record it and, when ready, make its candidates current and add
+    the history and feed entries of every field whose selected value changed. Synchronous,
+    so concurrent requests see the build either not at all or whole (stage 3, Concurrency)."""
     dossier.spent_completed += run.spent
-    if result.succeeded:
-        dossier.outcome = "ready"
-        dossier.fields = dict(result.fields)
-        dossier.researched_at = run.started_at
-    else:
-        dossier.outcome = "failed"
+    record = BuildRecord(seq=state.next_build_seq, time=run.started_at,
+                         outcome="ready" if result.succeeded else "failed", spent=run.spent)
+    state.next_build_seq += 1
     dossier.build = None
+    if not result.succeeded:
+        dossier.outcome = "failed"
+        dossier.builds.append(record)
+        return
+    record.fields, record.pages = dict(result.fields), dict(result.pages)
+    first = not dossier.has_ready_build()
+    before = {name: dossier.field_view(name) for name in ALL_FIELDS}
+    dossier.builds.append(record)
+    dossier.outcome = "ready"
+    dossier.fields = record.fields
+    dossier.researched_at = run.started_at
+    for name, found in record.fields.items():
+        for candidate in found:
+            dossier.first_seen.setdefault(identity(name, candidate), run.started_at)
+    for name in ALL_FIELDS:  # §4 order, then executives: the feed's order within a build
+        after = dossier.field_view(name)
+        kind = ("initial" if after.value is not None else None) if first \
+            else entry_type(name, before[name], after)
+        if kind is None:
+            continue
+        dossier.history[name].append(HistoryEntry(kind, after.value, after.true_from,
+                                                  run.started_at, citations_of(after.citations),
+                                                  record.seq))
+        if kind != "initial":
+            state.feed.append(FeedEntry(state.next_seq, dossier.domain, name, kind,
+                                        before[name].value, after.value, after.true_from,
+                                        run.started_at))
+            state.next_seq += 1

@@ -13,9 +13,11 @@ class KernelRouter(FakeRouter):
     """FakeRouter with kernel sessions. ``open_fails``: opens refused; ``die_on``: URLs whose
     load kills the session; ``flat``: URLs whose kernel text loses its line breaks."""
 
-    def __init__(self, pages, claims=(), open_fails=False, die_on=(), flat=(), **kwargs):
+    def __init__(self, pages, claims=(), open_fails=False, die_on=(), flat=(), merged=(),
+                 **kwargs):
         super().__init__(pages, claims, **kwargs)
         self.open_fails, self.die_on, self.flat = open_fails, set(die_on), set(flat)
+        self.merged = set(merged)
         self.opened = self.released = 0
         self.live = 0
         self.most_live = 0
@@ -45,6 +47,9 @@ class KernelRouter(FakeRouter):
                 for page in router.pages:
                     if page["url"] == self.url:
                         text = page["text"]
+                        if self.url in router.merged:  # header lines run together
+                            header, _, prose = text.partition("\n\n")
+                            text = " ".join(header.splitlines()) + "\n\n" + prose
                         return SimpleNamespace(content=" ".join(text.split()) * 20
                                                if self.url in router.flat else text)
                 return SimpleNamespace(content="")
@@ -118,3 +123,21 @@ def test_a_burst_beyond_the_queue_limit_overflows_to_render():
         pool._waiters.extend(loop.create_future() for _ in range(MAX_WAITING))  # noqa: SLF001
         assert pool.expected_wait() == math.inf
     asyncio.run(body())
+
+
+def test_merged_header_lines_are_rendered_instead(kernel_env):
+    merged = FULL[0]["url"]
+    router = KernelRouter(FULL, merged={merged})
+    result, _ = run_engine(router)
+    assert ("render", merged) in router.calls  # its kind and dates would be misread
+    assert {c.kind for found in result.fields.values() for c in found if c.url == merged} == {"own"}
+
+
+def test_looks_like_page_text():
+    from dossier.research.pages import looks_like_page_text
+    assert looks_like_page_text("Kind: own\nEffective: 2024-02-15\n\nAcme was founded in 2014.")
+    assert looks_like_page_text("A page without a header.\nSecond line.")
+    assert not looks_like_page_text("")
+    assert not looks_like_page_text("Kind: own Effective: 2024-02-15\n\nAcme was founded.")
+    assert not looks_like_page_text("Welcome Kind: own\nEffective: 2024-02-15\n\nAcme.")
+    assert not looks_like_page_text("word " * 100)

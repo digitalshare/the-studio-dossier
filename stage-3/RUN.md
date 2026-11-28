@@ -85,7 +85,8 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/web/shell.html` | The one HTML page every screen starts from |
 | `dossier/web/static/` | The browser client (below), served at `/static/` |
 | `dossier/idempotency.py` | Replay / key-reuse decisions for the two idempotent write paths |
-| `dossier/builds.py` | Background builds: one task per build, spend charged once known, 290 s backstop |
+| `dossier/builds.py` | Background builds: one task per build, spend charged once known, 290 s backstop; a completing build's record, history and feed entries |
+| `dossier/timeline.py` | Stage 3: build records, history and feed entries, the change/correction rule, `as_of` and the page-version rules of `/values` |
 | `dossier/research/__init__.py` | The engine interface (`ResearchEngine`, `BuildJob`) and result types |
 | `dossier/research/support.py` | Appendix A: sentences, formats, and when an excerpt supports a value |
 | `dossier/research/pages.py` | Page texts: header vs prose, which sentences of a cut snippet are whole |
@@ -94,7 +95,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries, timing rules |
 | `dossier/research/kernel.py` | The shared pool of kernel browser sessions (the 1-unit page reader) and when it overflows |
 | `dossier/research/engine.py` | The research strategy: which call to make next, cheapest first |
-| `dossier/snapshot.py` | Export/import of the whole state |
+| `dossier/snapshot.py` | Export/import of the whole state (stage-3 shape, complete); import of our stage-1 and stage-2 exports |
 | `dossier/store.py` | The in-memory `State` (users, tokens, dossiers, stored responses) and the `Store` that swaps it |
 | `dossier/domains.py` | Domain normalisation and validation |
 | `dossier/clock.py` | The test-controlled clock and strict RFC 3339 parsing/formatting |
@@ -146,6 +147,42 @@ Behaviour worth knowing:
   with a note that page kind and publication time are not known, and no `candidate-*`
   element claims a kind, date or selection the data lacks. The token format is the same,
   so the browser stays signed in across the upgrade.
+
+## Change over time (stage 3)
+
+Every completed build is kept (`timeline.BuildRecord`): its time (the clock when its
+request was received), outcome and spend, and for a ready build the candidates it gathered
+and every page it read, each page with its `true_from` (a page version; a page read with
+no candidate is still one, ruling G-01). Everything below is derived from these records,
+so it answers the same after an export/import.
+
+- `true_from`: the page's `Effective: YYYY-MM-DD` header line, else the UTC date of its
+  `Published` time, else null (first header line of each name counts). `learned_at` of a
+  candidate: the first build that gathered the same field (title for executives), value,
+  URL and provider, kept per dossier in a first-seen store; of a field: the build that made
+  its value the selected value (from history).
+- History: a ready build adds one entry per field whose selected value changed: `initial`
+  on the dossier's first ready build, else `correction` when both values are dated and the
+  new date is on or before the old one (compared with the field as shown just before the
+  build, G-05), else `change`. Executives are typed title by title. Every non-initial entry
+  is also a feed entry; `seq` grows across all dossiers, in field order within a build.
+  A build completes in one synchronous step, so readers see all of it or none of it.
+- Executives: `cfo`, `coo`, `cto` are Appendix A fields with the ceo name rules and their
+  own phrases; selection runs per title; the field lists the selected person of each title.
+  Research still asks for the six fields; its cited pages are executives evidence too.
+- `GET /dossiers/{d}?as_of=` is the latest ready build at or before `as_of` (instants;
+  last in build order on ties); `spent_units` counts every build up to then. An unencoded
+  `+` in `as_of` arrives as a space and is read back as `+` (G-02).
+- `GET /dossiers/{d}/values?true_at=&as_of=` takes the page versions of the ready builds
+  known at `as_of` in build order: a later version of a URL replaces earlier ones dated on
+  or after it (all of them when undated) and ends the latest one it does not replace; the
+  candidates of the versions holding on `true_at` go through the selection rule.
+- `GET /dossiers/{d}/history` and `GET /changes?since=&limit=`.
+- Upgrades: a stage-3 export holds every build, history, feed and first-seen store (and
+  the clock, which import never applies). Our stage-1 and stage-2 exports hold no builds
+  (ruling C-01, gap S3-UPG): each dossier becomes one ready build at its `researched_at`
+  with the exported candidates (`true_from` from `published_at`), one `initial` entry per
+  valued field, and an empty feed.
 
 ## Research
 

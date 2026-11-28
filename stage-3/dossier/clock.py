@@ -6,7 +6,7 @@ system time. Every timestamp the service records or returns is read from here.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 
 
@@ -71,6 +71,26 @@ def rfc3339_instant(text: str) -> Fraction | None:
     fraction = re.search(r"\.([0-9]+)", text)
     digits = fraction.group(1) if fraction else "0"
     return Fraction(whole) + Fraction(int(digits), 10 ** len(digits))
+
+
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def parse_date(text: str) -> date | None:
+    """A calendar date written exactly YYYY-MM-DD, or None (2025-2-1 and 2025-13-01 are
+    not dates)."""
+    if not _DATE.fullmatch(text):
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def utc_date(timestamp: str | None) -> str | None:
+    """The UTC date (YYYY-MM-DD) of a valid RFC 3339 timestamp, else None."""
+    moment = parse_rfc3339(timestamp) if timestamp else None
+    return moment.astimezone(timezone.utc).date().isoformat() if moment else None
 
 
 def format_rfc3339(when: datetime | None) -> str | None:

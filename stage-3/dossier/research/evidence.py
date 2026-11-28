@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from dossier.research import FIELD_NAMES, Candidate, Candidates, FieldValue
+from dossier.research import (EXEC_TITLES, EXECUTIVES, SUPPORT_FIELDS, Candidate, Candidates,
+                              FieldValue, Pages)
+from dossier.research.pages import PageMeta
 from dossier.research.support import Company, supported_values
 
 
@@ -18,38 +20,43 @@ Supported = list[tuple[str, dict[str, FieldValue]]]  # sentence -> the values it
 
 
 def supported_sentences(sentences: list[str], company: Company) -> Supported:
-    """Each sentence with the values it supports (Appendix A); pure, so it can run off the
-    event loop."""
+    """Each sentence with the values it supports (Appendix A; executive titles too); pure,
+    so it can run off the event loop."""
     return [(s, values) for s in sentences
-            if (values := supported_values(s, company, FIELD_NAMES))]
+            if (values := supported_values(s, company, SUPPORT_FIELDS))]
 
 
 class Evidence:
     def __init__(self, company: Company) -> None:
         self.company = company
-        self._meta: dict[str, tuple[str | None, str | None]] = {}  # url -> (kind, published)
-        # field -> value -> {(url, excerpt): provider}, in the order pages were read
+        self._meta: dict[str, PageMeta] = {}  # url -> (kind, published, true_from)
+        self.pages: Pages = {}                # every page read: url -> (true_from, provider)
+        # field or title -> value -> {(url, excerpt): provider}, in the order pages were read
         self._support: dict[str, dict[FieldValue, dict[tuple[str, str], str]]] = {
-            name: {} for name in FIELD_NAMES}
+            name: {} for name in SUPPORT_FIELDS}
 
     def add_page(self, url: str, provider: str, sentences: list[str],
-                 meta: tuple[str | None, str | None] = (None, None)) -> None:
-        """A page's browser text, as citable sentences, and its header's kind and
-        publication time."""
+                 meta: PageMeta = (None, None, None)) -> None:
+        """A page's browser text, as citable sentences, and its header's kind, publication
+        time and true_from."""
         self.add_supported(url, provider, supported_sentences(sentences, self.company), meta)
 
     def add_supported(self, url: str, provider: str, supported: Supported,
-                      meta: tuple[str | None, str | None]) -> None:
-        """A page whose sentences have been checked already (see supported_sentences)."""
+                      meta: PageMeta) -> None:
+        """A page whose sentences have been checked already (see supported_sentences). The
+        page is recorded as read even when it supports nothing (stage 3, page versions)."""
         self._meta[url] = meta
+        self.pages[url] = (meta[2], provider)
         for sentence, values in supported:
             for name, value in values.items():
                 self._support[name].setdefault(value, {}).setdefault((url, sentence), provider)
 
     def candidates(self) -> Candidates:
-        """Every field's candidates: one per page and value, with the first supporting
-        sentence in page order and the provider that served it."""
+        """Every field's candidates: one per page and value (per title and name for
+        executives), with the first supporting sentence in page order and the provider
+        that served it."""
         result: Candidates = {}
+        executives: list[Candidate] = []
         for name, values in self._support.items():
             found = []
             for value, excerpts in values.items():
@@ -58,12 +65,17 @@ class Evidence:
                     if url in seen:
                         continue
                     seen.add(url)
-                    kind, published = self._meta.get(url, (None, None))
-                    found.append(Candidate(value=value, url=url, excerpt=text, provider=provider,
-                                           kind=kind or self.default_kind(url),
-                                           published_at=published))
-            if found:
+                    kind, published, true_from = self._meta.get(url, (None, None, None))
+                    found.append(Candidate(
+                        value=value, url=url, excerpt=text, provider=provider,
+                        kind=kind or self.default_kind(url), published_at=published,
+                        true_from=true_from, title=name if name in EXEC_TITLES else None))
+            if name in EXEC_TITLES:
+                executives.extend(found)
+            elif found:
                 result[name] = tuple(found)
+        if executives:
+            result[EXECUTIVES] = tuple(executives)
         return result
 
     def default_kind(self, url: str) -> str:

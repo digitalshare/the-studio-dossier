@@ -116,10 +116,11 @@ def test_create_build_and_read():
         g = (await api.get(ACME)).json()
         assert g["state"] == "building" and g["researched_at"] is None
         assert g["spent_units"] == 3
-        assert all(f == {"value": None, "status": "unknown", "citations": [], "candidates": []}
+        assert all(f == {"value": None, "status": "unknown", "true_from": None,
+                         "learned_at": None, "citations": [], "candidates": []}
                    for f in g["fields"].values())
         assert list(g["fields"]) == ["legal_name", "hq_city", "ceo", "founded_year",
-                                     "headcount_range", "funding_total"]
+                                     "headcount_range", "funding_total", "executives"]
         await api.http.post("/_test/clock", json={"now": "2026-03-01T10:00:00+00:00"})
         api.engine.gate.set()
         await api.settle()

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 
-from dossier.clock import parse_rfc3339
+from dossier.clock import parse_date, parse_rfc3339, utc_date
 from dossier.research import KINDS
 from dossier.research.support import collapse, split_line, split_prose
 
@@ -58,11 +58,17 @@ def header_lines(text: str) -> list[tuple[str, str]]:
     return pairs
 
 
-def page_meta(text: str) -> tuple[str | None, str | None]:
-    """The page's ``Kind`` (one of the four kinds, exactly) and ``Published`` (an RFC 3339
-    timestamp, as written) from its header lines; the first such line counts, and a
-    missing or invalid value is None."""
-    kind = published = None
+PageMeta = tuple[str | None, str | None, str | None]  # kind, published_at, true_from
+
+
+def page_meta(text: str) -> PageMeta:
+    """The page's ``Kind`` (one of the four kinds, exactly), ``Published`` (an RFC 3339
+    timestamp, as written) and ``true_from`` from its header lines; the first line of each
+    name counts, and a missing or invalid value is None (ruling B-11).
+
+    ``true_from`` (stage 3) is the ``Effective`` date when it is a valid YYYY-MM-DD date,
+    else the UTC date of the valid ``Published`` time, else None."""
+    kind = published = effective = None
     seen: set[str] = set()
     for name, value in header_lines(text):
         if name in seen:
@@ -72,7 +78,9 @@ def page_meta(text: str) -> tuple[str | None, str | None]:
             kind = value
         elif name == "Published" and parse_rfc3339(value) is not None:
             published = value
-    return kind, published
+        elif name == "Effective" and parse_date(value) is not None:
+            effective = value
+    return kind, published, effective or utc_date(published)
 
 
 def looks_like_header(line: str) -> bool:
@@ -123,15 +131,40 @@ def visible_text(markdown: str) -> str:
     return _MD_ESCAPE.sub(r"\1", text)
 
 
+_HEADER_LABEL = re.compile(r"(?<![^\W_])(?:" + "|".join(KNOWN_HEADERS) + r"):")
+
+
 def looks_like_page_text(text: str) -> bool:
-    """Whether a browser's text of a page looks like one: not empty, and broken into lines
-    (a page's blocks and header lines are separate lines; a long text with no line break
-    at all is a reader that lost them)."""
+    """Whether a browser's text of a page looks like one: not empty, broken into lines (a
+    page's blocks are separate lines; a long text with no line break at all is a reader
+    that lost them), and its header lines intact. A header label that is not at the start
+    of its line, or a line holding two of them, means header lines were merged, and the
+    page's kind and dates would be misread."""
     stripped = text.strip()
-    return bool(stripped) and ("\n" in stripped or len(stripped) <= 300)
+    if not stripped or ("\n" not in stripped and len(stripped) > 300):
+        return False
+    for line in header_block(stripped):
+        labels = list(_HEADER_LABEL.finditer(line))
+        if len(labels) > 1 or (labels and labels[0].start() != 0):
+            return False
+    return True
 
 
-def page_sentences(served: str) -> tuple[list[str], tuple[str | None, str | None]]:
+def header_block(text: str) -> list[str]:
+    """The lines up to the first empty line when the text starts like a header (a known
+    header label anywhere in its first line); else none."""
+    lines = text.splitlines()
+    if not lines or not _HEADER_LABEL.search(lines[0]):
+        return []
+    block = []
+    for line in lines:
+        if not line.strip():
+            break
+        block.append(line)
+    return block
+
+
+def page_sentences(served: str) -> tuple[list[str], PageMeta]:
     """A served page's citable sentences and its header's kind and publication time
     (ruling R2-2): a sentence counts only when it is a whole sentence (Appendix A.1,
     whitespace collapsed) of both the served text and the text a browser shows, so every

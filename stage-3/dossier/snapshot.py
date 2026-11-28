@@ -1,48 +1,88 @@
-"""Export and import of the whole service state (spec §10).
+"""Export and import of the whole service state (spec §10; stage 3, Upgrades).
 
 The exported ``state`` is plain JSON. A dossier is exported as of its last completed build:
-a build still running is left out (its spend, outcome and fields are not yet the
-dossier's), so after import the dossier is in the state of its last completed build, or
-``failed`` with every field unknown when none had completed.
+a build still running is left out, so after import the dossier is in the state of its last
+completed build, or ``failed`` with every field unknown when none had completed.
 
-A field is exported as its candidates. Import also takes the stage-1 shape, where a field
-is a value with citations: each citation becomes one candidate (one per URL), of unknown
-kind and without a publication time (stage 2, upgrade; ruling B-01). That export holds no
-other served text, so values the stage-1 build saw but did not cite are not recovered.
+A stage-3 export is complete: every completed build (time, outcome, spend, the candidates
+and pages of a ready one), each field's history, the change feed, and when each candidate
+identity was first gathered, so ``as_of``, ``/values`` and ``/history`` answer after an
+import as they did before. It also carries the clock, which import never applies (spec
+§10: export and import leave the clock alone).
+
+Import also takes our earlier exports, which hold no builds (ruling C-01, gap S3-UPG): each
+dossier becomes one ready build at its ``researched_at`` holding the exported candidates
+(one page version per candidate URL), with one ``initial`` history entry per field that
+has a value. A stage-2 field is its candidates (``true_from`` from ``published_at``); a
+stage-1 field is a value with citations, each becoming one candidate of unknown kind and
+time (ruling B-01).
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
-from dossier.clock import format_rfc3339, parse_rfc3339
+from dossier.clock import format_rfc3339, parse_date, parse_rfc3339, utc_date
 from dossier.domains import is_valid_host
 from dossier.errors import invalid
-from dossier.research import FIELD_NAMES, INTEGER_FIELDS, KINDS, PROVIDERS, Candidate
-from dossier.research.selection import rank
+from dossier.research import (ALL_FIELDS, EXEC_TITLES, EXECUTIVES, FIELD_NAMES, INTEGER_FIELDS,
+                              KINDS, PROVIDERS, Candidate, Candidates, Pages)
+from dossier.research.selection import field_view, rank
 from dossier.research.support import HEADCOUNT_RANGES
 from dossier.store import Dossier, State, StoredResponse, User
+from dossier.timeline import (BuildRecord, FeedEntry, HistoryEntry, citations_of, identity)
 
 TRACK = "dossier"
 FORMAT_VERSION = 1
+HISTORY_TYPES = ("initial", "change", "correction")
 
 
 # Export
 
+def _time(moment: datetime | None) -> str | None:
+    return format_rfc3339(moment)
+
+
 def _candidate_json(candidate: Candidate) -> dict[str, Any]:
-    return {"value": candidate.value, "url": candidate.url, "excerpt": candidate.excerpt,
+    return {**({"title": candidate.title} if candidate.title else {}),
+            "value": candidate.value, "url": candidate.url, "excerpt": candidate.excerpt,
             "provider": candidate.provider, "kind": candidate.kind,
-            "published_at": candidate.published_at}
+            "published_at": candidate.published_at, "true_from": candidate.true_from}
+
+
+def _fields_json(fields: Candidates) -> dict[str, Any]:
+    return {name: {"candidates": [_candidate_json(c) for c in rank(found)]}
+            for name, found in fields.items()}
+
+
+def _build_json(build: BuildRecord) -> dict[str, Any]:
+    return {"seq": build.seq, "time": _time(build.time), "outcome": build.outcome,
+            "spent": build.spent, "fields": _fields_json(build.fields),
+            "pages": [{"url": url, "true_from": true_from, "provider": provider}
+                      for url, (true_from, provider) in build.pages.items()]}
+
+
+def _history_json(entry: HistoryEntry) -> dict[str, Any]:
+    return {"type": entry.type, "value": entry.value, "true_from": entry.true_from,
+            "learned_at": _time(entry.learned_at), "build_seq": entry.build_seq,
+            "citations": [{"url": u, "excerpt": x, "provider": p} for u, x, p in entry.citations]}
 
 
 def _dossier_json(dossier: Dossier) -> dict[str, Any]:
     return {"id": dossier.id, "domain": dossier.domain, "outcome": dossier.outcome,
-            "fields": {name: {"candidates": [_candidate_json(c) for c in rank(found)]}
-                       for name, found in dossier.fields.items()},
-            "researched_at": format_rfc3339(dossier.researched_at),
-            "spent_units": dossier.spent_completed}
+            "fields": _fields_json(dossier.fields),
+            "researched_at": _time(dossier.researched_at),
+            "spent_units": dossier.spent_completed,
+            # stage 3
+            "imported_spent": dossier.imported_spent,
+            "builds": [_build_json(b) for b in dossier.builds],
+            "history": {name: [_history_json(e) for e in dossier.history[name]]
+                        for name in ALL_FIELDS},
+            "first_seen": [{"field": key[0], "value": key[1], "url": key[2], "provider": key[3],
+                            "at": _time(at)} for key, at in dossier.first_seen.items()]}
 
 
-def export_state(state: State) -> dict[str, Any]:
+def export_state(state: State, clock_now: datetime | None = None) -> dict[str, Any]:
     """A snapshot of ``state``, built synchronously, so no write can interleave."""
     return {
         "track": TRACK,
@@ -55,6 +95,13 @@ def export_state(state: State) -> dict[str, Any]:
             "responses": [{"user_id": scope[0], "key": scope[1], "method": scope[2],
                            "path": scope[3], "request": r.request, "status": r.status,
                            "body": r.body} for scope, r in state.responses.items()],
+            # stage 3
+            "feed": [{"seq": e.seq, "domain": e.domain, "field": e.field, "type": e.type,
+                      "from": e.before, "to": e.after, "true_from": e.true_from,
+                      "learned_at": _time(e.learned_at)} for e in state.feed],
+            "next_seq": state.next_seq,
+            "next_build_seq": state.next_build_seq,
+            "clock": _time(clock_now),  # carried for completeness; import never applies it
         },
     }
 
@@ -81,6 +128,18 @@ def _list_of_objects(state: dict[str, Any], name: str) -> list[dict[str, Any]]:
     return items
 
 
+def _moment(raw: Any, what: str) -> datetime:
+    moment = parse_rfc3339(raw) if _is_str(raw) else None
+    _check(moment is not None, what)
+    assert moment is not None
+    return moment
+
+
+def _date_or_none(raw: Any, what: str) -> str | None:
+    _check(raw is None or (_is_str(raw) and parse_date(raw) is not None), what)
+    return raw
+
+
 HEADCOUNT_LABELS = frozenset(label for _, _, label in HEADCOUNT_RANGES)
 
 
@@ -102,26 +161,35 @@ def _source(raw: Any) -> tuple[str, str, str]:
     return raw["url"], raw["excerpt"], raw["provider"]
 
 
-def _candidates(name: str, raw: Any) -> tuple[Candidate, ...]:
-    """A field's candidates from a stage-2 export, or from a stage-1 export's value and
-    citations (one candidate per cited URL, of unknown kind and time)."""
-    _check(name in FIELD_NAMES, f"unknown field {name!r}")
+def _candidate(name: str, c: Any, stage3: bool) -> Candidate:
+    url, excerpt, provider = _source(c)
+    kind, published = c.get("kind"), c.get("published_at")
+    _check(kind is None or (_is_str(kind) and kind in KINDS), "candidate kind")
+    _check(published is None or (_is_str(published) and parse_rfc3339(published) is not None),
+           "candidate published_at")
+    title = c.get("title")
+    if name == EXECUTIVES:
+        _check(stage3 and title in EXEC_TITLES, "an executives candidate needs its title")
+    else:
+        _check(title is None, "only executives candidates have a title")
+    # A stage-2 candidate's true_from follows from its page's Published time (C-01).
+    true_from = (_date_or_none(c.get("true_from"), "candidate true_from") if stage3
+                 else utc_date(published))
+    return Candidate(value=_value("ceo" if title else name, c.get("value")), url=url,
+                     excerpt=excerpt, provider=provider, kind=kind, published_at=published,
+                     true_from=true_from, title=title)
+
+
+def _candidates(name: str, raw: Any, stage3: bool) -> tuple[Candidate, ...]:
+    """A field's candidates: a stage-2 or stage-3 field's own, or a stage-1 field's value
+    and citations (one candidate per cited URL, of unknown kind and time)."""
+    _check(name in (ALL_FIELDS if stage3 else FIELD_NAMES), f"unknown field {name!r}")
     _check(isinstance(raw, dict), "a field must be an object")
     if "candidates" in raw:
         items = raw["candidates"]
         _check(isinstance(items, list), "`candidates` must be a list")
-        found = []
-        for c in items:
-            url, excerpt, provider = _source(c)
-            kind, published = c.get("kind"), c.get("published_at")
-            _check(kind is None or (_is_str(kind) and kind in KINDS), "candidate kind")
-            _check(published is None or (_is_str(published)
-                                         and parse_rfc3339(published) is not None),
-                   "candidate published_at")
-            found.append(Candidate(value=_value(name, c.get("value")), url=url,
-                                   excerpt=excerpt, provider=provider, kind=kind,
-                                   published_at=published))
-        return tuple(found)
+        return tuple(_candidate(name, c, stage3) for c in items)
+    _check(not stage3, "a field must hold its candidates")
     value = _value(name, raw.get("value"))
     citations = raw.get("citations")
     _check(isinstance(citations, list) and len(citations) > 0, "a known field needs citations")
@@ -135,31 +203,120 @@ def _candidates(name: str, raw: Any) -> tuple[Candidate, ...]:
     return tuple(found)
 
 
-def _dossier(raw: dict[str, Any]) -> Dossier:
+def _fields(raw: Any, stage3: bool) -> Candidates:
+    _check(isinstance(raw, dict), "fields must be an object")
+    return {name: found for name, f in raw.items() if (found := _candidates(name, f, stage3))}
+
+
+def _dossier_base(raw: dict[str, Any]) -> Dossier:
     _check(_is_str(raw.get("id")) and 0 < len(raw["id"]) <= 64, "dossier id")
     domain = raw.get("domain")
     _check(_is_str(domain) and is_valid_host(domain), "dossier domain")
     outcome = raw.get("outcome")
     _check(outcome is None or outcome in ("ready", "failed"), "dossier outcome")
-    fields = raw.get("fields")
-    _check(isinstance(fields, dict), "dossier fields")
     researched_at = raw.get("researched_at")
-    when = None
-    if researched_at is not None:
-        when = parse_rfc3339(researched_at) if _is_str(researched_at) else None
-        _check(when is not None, "researched_at")
+    when = None if researched_at is None else _moment(researched_at, "researched_at")
     spent = raw.get("spent_units")
     _check(_is_int(spent) and spent >= 0, "spent_units")
-    parsed = {name: found for name, f in fields.items() if (found := _candidates(name, f))}
-    _check(when is not None or not parsed,
+    return Dossier(id=raw["id"], domain=domain, outcome=outcome, researched_at=when,
+                   spent_completed=spent)
+
+
+def _earlier_dossier(raw: dict[str, Any], state: State) -> Dossier:
+    """A dossier from a stage-1 or stage-2 export: one ready build at researched_at (C-01)."""
+    dossier = _dossier_base(raw)
+    fields = _fields(raw.get("fields"), stage3=False)
+    _check(dossier.researched_at is not None or not fields,
            "a dossier with candidates needs researched_at (their retrieved_at)")
-    return Dossier(id=raw["id"], domain=domain, outcome=outcome,
-                   fields=parsed,
-                   researched_at=when, spent_completed=spent)
+    dossier.imported_spent = dossier.spent_completed
+    if dossier.researched_at is None:
+        return dossier
+    at = dossier.researched_at
+    pages: Pages = {}
+    for found in fields.values():
+        for c in found:
+            pages.setdefault(c.url, (c.true_from, c.provider))
+    build = BuildRecord(seq=state.next_build_seq, time=at, outcome="ready", spent=0,
+                        fields=fields, pages=pages)
+    state.next_build_seq += 1
+    dossier.builds.append(build)
+    dossier.fields = fields
+    for name, found in fields.items():
+        for c in found:
+            dossier.first_seen.setdefault(identity(name, c), at)  # learned_at = retrieved_at
+    for name in ALL_FIELDS:
+        shown = field_view(name, fields.get(name, ()))
+        if shown.value is not None:
+            dossier.history[name].append(HistoryEntry("initial", shown.value, shown.true_from,
+                                                      at, citations_of(shown.citations),
+                                                      build.seq))
+    return dossier
+
+
+def _stage3_dossier(raw: dict[str, Any]) -> Dossier:
+    dossier = _dossier_base(raw)
+    imported = raw.get("imported_spent")
+    _check(_is_int(imported) and 0 <= imported <= dossier.spent_completed, "imported_spent")
+    dossier.imported_spent = imported
+    builds = raw.get("builds")
+    _check(isinstance(builds, list) and all(isinstance(b, dict) for b in builds), "builds")
+    last_seq = 0
+    for b in builds:
+        _check(_is_int(b.get("seq")) and b["seq"] > last_seq, "build seq")
+        last_seq = b["seq"]
+        _check(b.get("outcome") in ("ready", "failed"), "build outcome")
+        _check(_is_int(b.get("spent")) and b["spent"] >= 0, "build spent")
+        pages_raw = b.get("pages")
+        _check(isinstance(pages_raw, list) and all(isinstance(p, dict) for p in pages_raw),
+               "build pages")
+        pages: Pages = {}
+        for p in pages_raw:
+            _check(_is_str(p.get("url")) and p["url"] not in pages
+                   and p.get("provider") in PROVIDERS, "build page")
+            pages[p["url"]] = (_date_or_none(p.get("true_from"), "page true_from"),
+                               p["provider"])
+        fields = _fields(b.get("fields"), stage3=True)
+        _check(b["outcome"] == "ready" or (not fields and not pages),
+               "a failed build gathered nothing")
+        dossier.builds.append(BuildRecord(seq=b["seq"], time=_moment(b.get("time"), "build time"),
+                                          outcome=b["outcome"], spent=b["spent"],
+                                          fields=fields, pages=pages))
+    _check(sum(b.spent for b in dossier.builds) + imported == dossier.spent_completed,
+           "spent_units must be the builds' total")
+    ready = [b for b in dossier.builds if b.outcome == "ready"]
+    _check((dossier.researched_at is None) == (not ready)
+           and (not ready or ready[-1].time == dossier.researched_at),
+           "researched_at must be the last ready build's time")
+    dossier.fields = ready[-1].fields if ready else {}
+    history = raw.get("history")
+    _check(isinstance(history, dict) and set(history) == set(ALL_FIELDS), "history")
+    seqs = {b.seq for b in dossier.builds}
+    for name in ALL_FIELDS:
+        entries = history[name]
+        _check(isinstance(entries, list), "history entries")
+        for e in entries:
+            _check(isinstance(e, dict) and e.get("type") in HISTORY_TYPES
+                   and e.get("build_seq") in seqs, "history entry")
+            citations = e.get("citations")
+            _check(isinstance(citations, list), "history citations")
+            dossier.history[name].append(HistoryEntry(
+                e["type"], e.get("value"), _date_or_none(e.get("true_from"), "history true_from"),
+                _moment(e.get("learned_at"), "history learned_at"),
+                tuple(_source(c) for c in citations), e["build_seq"]))
+    first_seen = raw.get("first_seen")
+    _check(isinstance(first_seen, list), "first_seen")
+    for f in first_seen:
+        _check(isinstance(f, dict) and f.get("field") in (*FIELD_NAMES, *EXEC_TITLES)
+               and _is_str(f.get("url")) and f.get("provider") in PROVIDERS
+               and (_is_str(f.get("value")) or _is_int(f.get("value"))), "first_seen entry")
+        dossier.first_seen[(f["field"], f["value"], f["url"], f["provider"])] = _moment(
+            f.get("at"), "first_seen time")
+    return dossier
 
 
 def import_state(envelope: dict[str, Any]) -> State:
-    """A fresh ``State`` from an export; 422 ``validation_failed`` if it is not a valid one."""
+    """A fresh ``State`` from an export; 422 ``validation_failed`` if it is not a valid one.
+    The clock is never read from it."""
     _check(envelope.get("track") == TRACK, "track must be \"dossier\"")
     version = envelope.get("format_version")
     _check(_is_int(version) and version == FORMAT_VERSION, "format_version must be 1")
@@ -179,13 +336,32 @@ def import_state(envelope: dict[str, Any]) -> State:
                and t["user_id"] in state.users,
                "malformed token")
         state.tokens[t["token"]] = t["user_id"]
+    stage3 = "feed" in raw
+    if stage3:
+        _check(_is_int(raw.get("next_seq")) and raw["next_seq"] >= 1
+               and _is_int(raw.get("next_build_seq")) and raw["next_build_seq"] >= 1,
+               "next_seq and next_build_seq")
+        state.next_seq, state.next_build_seq = raw["next_seq"], raw["next_build_seq"]
     ids: set[str] = set()
     for d in _list_of_objects(raw, "dossiers"):
-        dossier = _dossier(d)
+        _check(("builds" in d) == stage3, "every dossier of one export has the same shape")
+        dossier = _stage3_dossier(d) if stage3 else _earlier_dossier(d, state)
         _check(dossier.id not in ids and dossier.domain not in state.dossiers,
                "duplicate dossier")
+        _check(all(b.seq < state.next_build_seq for b in dossier.builds), "build seq")
         ids.add(dossier.id)
         state.dossiers[dossier.domain] = dossier
+    if stage3:
+        last = 0
+        for e in _list_of_objects(raw, "feed"):
+            _check(_is_int(e.get("seq")) and last < e["seq"] < state.next_seq
+                   and e.get("domain") in state.dossiers and e.get("field") in ALL_FIELDS
+                   and e.get("type") in ("change", "correction"), "feed entry")
+            last = e["seq"]
+            state.feed.append(FeedEntry(e["seq"], e["domain"], e["field"], e["type"],
+                                        e.get("from"), e.get("to"),
+                                        _date_or_none(e.get("true_from"), "feed true_from"),
+                                        _moment(e.get("learned_at"), "feed learned_at")))
     for r in _list_of_objects(raw, "responses"):
         scope = (r.get("user_id"), r.get("key"), r.get("method"), r.get("path"))
         _check(all(_is_str(p) for p in scope) and scope[0] in state.users

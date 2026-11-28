@@ -18,8 +18,9 @@ from datetime import datetime
 from typing import Any
 
 from dossier.clock import Clock
-from dossier.research import Candidates
-from dossier.research.selection import FieldView, view
+from dossier.research import ALL_FIELDS, Candidates
+from dossier.research.selection import FieldView, field_view
+from dossier.timeline import BuildRecord, FeedEntry, HistoryEntry
 
 
 @dataclass
@@ -48,6 +49,15 @@ class Dossier:
     researched_at: datetime | None = None
     spent_completed: int = 0  # units spent by builds that have completed
     build: RunningBuild | None = None
+    # Stage 3: every completed build, in build order; each field's history; when each
+    # candidate identity (timeline.identity) was first gathered.
+    builds: list[BuildRecord] = field(default_factory=list)
+    history: dict[str, list[HistoryEntry]] = field(
+        default_factory=lambda: {name: [] for name in ALL_FIELDS})
+    first_seen: dict[tuple, datetime] = field(default_factory=dict)
+    # Units spent before the kept builds (state imported without its builds); counted in
+    # every as_of total.
+    imported_spent: int = 0
 
     @property
     def state(self) -> str:
@@ -61,7 +71,10 @@ class Dossier:
 
     def field_view(self, name: str) -> FieldView:
         """The field as the selection rule shows it."""
-        return view(self.fields.get(name, ()))
+        return field_view(name, self.fields.get(name, ()))
+
+    def has_ready_build(self) -> bool:
+        return any(b.outcome == "ready" for b in self.builds)
 
 
 @dataclass
@@ -91,6 +104,9 @@ class State:
     dossiers: dict[str, Dossier] = field(default_factory=dict)   # normalised domain -> dossier
     responses: dict[IdempotencyScope, StoredResponse] = field(default_factory=dict)
     tasks: set[asyncio.Task[None]] = field(default_factory=set)  # running builds
+    feed: list[FeedEntry] = field(default_factory=list)  # in seq order
+    next_seq: int = 1         # the change feed's next seq
+    next_build_seq: int = 1   # the next completed build's place in build order
 
     # Users and tokens
 

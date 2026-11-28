@@ -99,6 +99,7 @@ def create_app(engine: ResearchEngine | None = None) -> Starlette:
         Route("/auth/login", auth.login, methods=["POST"]),
         Route("/dossiers", dossiers.list_dossiers, methods=["GET"]),
         Route("/dossiers", dossiers.create_dossier, methods=["POST"]),
+        Route("/changes", dossiers.list_changes, methods=["GET"]),
         Route("/dossiers/{rest:anything}", dossiers.dossier_path, methods=["GET", "POST"]),
     ]
     app = Starlette(

@@ -25,7 +25,13 @@ STATEMENT_PHRASES: dict[str, tuple[str, ...]] = {
     "founded_year": ("founded", "founding", "established", "incorporated"),
     "headcount_range": ("employs", "employees", "staff", "people", "headcount", "workforce"),
     "funding_total": ("raised", "funding", "invested", "investment"),
+    # Stage 3, executives: each title is a field with the ceo format (A.4, A.5) and its
+    # own phrases in place of ceo's.
+    "cfo": ("chief financial officer", "CFO"),
+    "coo": ("chief operating officer", "COO"),
+    "cto": ("chief technology officer", "CTO"),
 }
+PERSON_FIELDS = ("ceo", "cfo", "coo", "cto")
 
 NEGATING_PHRASES = ("in talks to", "plans to", "planning to", "wants to", "expects to",
                     "hopes to", "aims to", "seeking", "could", "would", "might", "reportedly",
@@ -257,9 +263,13 @@ class Company:
         return re.compile(rf"{_NOT_BEFORE}(?:{alternatives}){_NOT_AFTER}", re.IGNORECASE)
 
     @cached_property
-    def ceo_separators(self) -> re.Pattern[str]:
-        phrases = (self.name, *STATEMENT_PHRASES["ceo"])
-        return _phrase_pattern(phrases)
+    def _separators(self) -> dict[str, re.Pattern[str]]:
+        return {f: _phrase_pattern((self.name, *STATEMENT_PHRASES[f])) for f in PERSON_FIELDS}
+
+    def separators(self, field: str) -> re.Pattern[str]:
+        """The company's name and the field's statement phrases, which separate the words
+        of a person's name (A.4)."""
+        return self._separators[field]
 
 
 # Values per field (A.4, A.5)
@@ -328,9 +338,9 @@ def _hq_cities(sentence: str) -> list[str]:
     return values
 
 
-def _person_names(sentence: str, company: Company) -> list[str]:
-    # The company's name and the ceo phrases are taken out and separate the words.
-    text = company.ceo_separators.sub(lambda m: "\x00" * len(m.group()), sentence)
+def _person_names(sentence: str, company: Company, field: str) -> list[str]:
+    # The company's name and the field's phrases are taken out and separate the words.
+    text = company.separators(field).sub(lambda m: "\x00" * len(m.group()), sentence)
     values = []
     i = 0
     n = len(text)
@@ -374,8 +384,8 @@ def values_in(sentence: str, field: str, company: Company) -> list[FieldValue]:
         return list(_legal_names(sentence, company))
     if field == "hq_city":
         return list(_hq_cities(sentence))
-    if field == "ceo":
-        return list(_person_names(sentence, company))
+    if field in PERSON_FIELDS:
+        return list(_person_names(sentence, company, field))
     found_amounts = amounts(sentence)
     if field == "founded_year":
         return list(_founded_years(sentence, found_amounts))
