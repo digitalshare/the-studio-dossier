@@ -263,6 +263,7 @@ class Review:
 
         def empty():
             self.svc.reset(fixture())
+            page.evaluate("() => localStorage.clear()")
             sign_in()
             go("/")
             self.shot(page, width, "50-list-empty", ["empty-dossiers", "research-domain"])

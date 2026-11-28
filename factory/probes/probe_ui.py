@@ -493,22 +493,6 @@ def insecure_origin_works(x):
 
 # ---- upgrade from stage 1 ------------------------------------------------------------------
 
-def served_support(calls, domain):
-    """{(field, value, url)} that the text providers served to a build supports."""
-    out = {}
-    for c in calls:
-        for item in c["served"]:
-            body = item["text"]
-            if re.match(r"^[A-Z][a-z]*(?:-[A-Z][a-z]*)*: ", body.split("\n", 1)[0]):
-                body = body.split("\n\n", 1)[1] if "\n\n" in body else ""
-            for s in sentences(body):
-                for f in FIELDS:
-                    v = supported_value(s, f, domain)
-                    if v is not None and len(collapse(s)) <= 500:
-                        out.setdefault((f, v, item["url"]), set()).add((c["provider"], collapse(s)))
-    return out
-
-
 @probe
 def upgrade_from_stage1_with_a_signed_in_browser(x):
     if not x.src:
@@ -519,11 +503,10 @@ def upgrade_from_stage1_with_a_signed_in_browser(x):
     x.svc.reset({"now": "2027-01-01T00:00:00+00:00", "users": []})
     token = x.src.login()
     domains = [CONTESTED, UNKNOWN, PLAIN, "ostrava-mobility.test"]
-    logs, old = {}, {}
+    old = {}
     for d in domains:
         x.mock.reset()
         old[d] = x.built(token, d, x.src)
-        logs[d] = x.mock.log()
     x.mock.reset()
     # The browser runs the stage-2 UI; until the upgrade its API calls reach the stage-1 service.
     upstream = {"base": x.a.source}
@@ -554,6 +537,29 @@ def upgrade_from_stage1_with_a_signed_in_browser(x):
     page.goto("/")
     wait_for(lambda: len(ids(page, "dossier-item-.*")) == len(domains))
     x.ok(len(ids(page, "dossier-item-.*")) == len(domains), "stage-2 UI cannot list a stage-1 service's dossiers")
+    for d in domains:
+        fields = old[d]["fields"]
+        page.goto(f"/dossiers/{d}")
+        for f in FIELDS:
+            shown = wait_for(lambda: tid(page, f"field-{f}").count() == 1, 6)
+            x.ok(bool(shown), f"B-21 {d} dossier lacks field-{f} against stage 1")
+            if shown:
+                got = tid(page, f"field-{f}").get_attribute("data-status")
+                x.ok(got == fields[f]["status"], f"B-21 {d} {f} data-status {got} != {fields[f]['status']}")
+        page.goto(f"/dossiers/{d}/evidence")
+        for f in FIELDS:
+            shown = wait_for(lambda: tid(page, f"evidence-{f}").count() == 1, 6)
+            x.ok(bool(shown), f"B-21 {d} evidence lacks evidence-{f} against stage 1")
+            if shown:
+                body_text = text(tid(page, f"evidence-{f}"))
+                for c in fields[f]["citations"]:
+                    x.ok(collapse(c["excerpt"]) in body_text, f"B-21 {d} {f} cited excerpt not shown")
+    page.goto("/contested")
+    x.ok(bool(wait_for(lambda: tid(page, "empty-contested").count() == 1, 6)),
+         "B-21 /contested against stage 1 does not show empty-contested")
+    x.ok(not errors, f"B-21 page errors against the stage-1 API: {errors[:3]}")
+    page.goto("/")
+    wait_for(lambda: len(ids(page, "dossier-item-.*")) == len(domains))
     lose["on"] = True
     tid(page, "research-domain").fill("quillmate.test")
     tid(page, "research-submit").click()
@@ -577,21 +583,18 @@ def upgrade_from_stage1_with_a_signed_in_browser(x):
         new = x.svc.dossier(token, d)
         x.ok(new["dossier_id"] == old[d]["dossier_id"] and new["spent_units"] == old[d]["spent_units"]
              and new["researched_at"] == old[d]["researched_at"] and new["state"] == old[d]["state"], f"{d} identity changed")
-        truth = served_support(logs[d], d)
         for f in FIELDS:
             field = new["fields"][f]
             cands = field.get("candidates")
             x.ok(isinstance(cands, list), f"{d} {f}: imported field has no candidates list")
             cands = cands or []
-            want = {(v, u) for (ff, v, u) in truth if ff == f}
-            got = {(c["value"], c["url"]) for c in cands}
-            x.ok(got == want, f"{d} {f}: imported candidates missing {sorted(want - got, key=str)} extra {sorted(got - want, key=str)}")
-            x.ok(len(got) == len(cands), f"{d} {f}: duplicate imported candidates")
+            before = old[d]["fields"][f]
+            want = sorted((str(before["value"]), c["url"], c["excerpt"], c["provider"]) for c in before["citations"])
+            got = sorted((str(c["value"]), c["url"], c["excerpt"], c["provider"]) for c in cands)
+            x.ok(got == want, f"{d} {f}: B-01 imported candidates {got} != exported citations {want}"[:600])
             for c in cands:
-                x.ok((c["provider"], collapse(c["excerpt"])) in truth.get((f, c["value"], c["url"]), set())
-                     or any(p == c["provider"] and collapse(c["excerpt"]) in s for p, s in truth.get((f, c["value"], c["url"]), set())),
-                     f"{d} {f}: excerpt not from text served to the stage-1 build by {c['provider']}: {c['excerpt'][:90]!r}")
-                x.ok(c["retrieved_at"] == new["researched_at"] or c["retrieved_at"].replace("Z", "+00:00") == new["researched_at"],
+                x.ok(c["kind"] is None and c["published_at"] is None, f"{d} {f}: B-01 kind/published_at not null: {c}"[:300])
+                x.ok(c["retrieved_at"].replace("Z", "+00:00") == new["researched_at"].replace("Z", "+00:00"),
                      f"{d} {f}: retrieved_at {c['retrieved_at']} != researched_at")
             if cands:
                 x.ok(cands == sorted(cands, key=rank_key), f"{d} {f}: imported candidates not in rank order")
