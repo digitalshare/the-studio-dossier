@@ -144,7 +144,7 @@ Confirmed unless listed: all rulings and entries as amended for stage 3 (D-02, D
 | G-12 (/values) | Unchanged: exactly value, true_from, citations per field; "the keys this stage adds" is the investors entry there. |
 | G-10, H1 order | Unchanged. |
 | C-03 (N1..N4) | In the first stage-4 work item: N1 slow-kernel timeout must not lose a higher-priority page's budget; N2 no new open for 1.1 s after a 429; N3 failed BEGIN exits 70; N4 render for kernel statuses other than 404 and 410. |
-| Stage-3 acceptance notes | The producer also lists S3-KQ (12 at once on kernel can miss a field through render overflow and the 80 cap; R3-2), X1–X4, N5 and "200 builds at 0.95 s exceed 10 s" for the first stage-4 item. **The texts of R3-2, X1–X4 and N5 have not reached this seat**, so they are not judged here. |
+| Stage-3 acceptance notes | S3-KQ (R3-2), X1–X4 and N5, with N1–N4, are in the first stage-4 work item as the producer lists it; their texts are below. "200 builds at 0.95 s exceed 10 s" is listed there too. |
 | Gaps that remain | S3-UPG (stage-2 export has no build history) and S2-116. A stage-3 export is complete, so stage 4 adds no upgrade gap. |
 
 ## PROPOSED RULINGS
@@ -168,3 +168,10 @@ Confirmed unless listed: all rulings and entries as amended for stage 3 (D-02, D
 ## ECONOMY
 - Economy is scored on a stage-4 workload (units per correct field). New costs: originals (1 unit each, only where a candidate page names another URL as Canonical); investor discovery needs its phrases in snippet signals and queries (investor, investors, led by, backed by, participated); batches must share a budget well (H-09, H-10).
 - Floor: economy-floor-stage4.md (follows).
+
+## RECEIVED FROM THE PRODUCER (texts as given; the test results in them are the editor's and were not measured by this seat)
+
+- R3-2 (binding). With 12 builds at once on the kernel route, kernel queue overflow sends reads to the 3-unit render until the 80-unit cap stops reading, so a supported field ends unknown: brightwater-labs funding_total was known (42500000) one at a time, and unknown in 6 of 8 rounds of 12 simultaneous refreshes (probe_together.py) and in 2 of 2 runs of probe_r04 "refresh delay 0.95 12 at once". Builds stayed within 10 s; the render route had no such loss. Ruled: accepted for stage 3 as a budget-limited outcome under B-19 (known gap S3-KQ). The fix is the FIRST stage-4 work item: wait for kernel while the projected wait keeps the build inside its time bound, and prefer waiting over overflow when the budget is tight. Acceptance test: those two probes, with statuses equal to one-at-a-time and builds within 10 s.
+  - Supervisor's notes. It bears on S4-098 (statuses compared, not only times), S4-066 and S4-068 (batches run many builds at once, up to 50) and N1. A test at 12 builds does not show the result at 50.
+- X1–X4 (the editor's stage-3 design notes, design-notes-stage3.md; none blocking): X1 the evidence screen of a failed first build says no source supports or names a value, although no source was reached; X2 the contested executives card does not mark which title is contested; X3 inconsistent wording, "Not found yet" against "Not found in the sources read"; X4 no gap under the Executives row.
+- N5 (stage 2, minor, open): /login with a revoked token still shows "Signed in as" until the next request reveals the 401.
