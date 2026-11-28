@@ -19,7 +19,7 @@ import time
 
 from appendixa import FIELDS, Corpus, citation_problems, sentences, supported_value
 from stage2 import Corpus2, parse_published, rank_key
-from stage3 import FIELDS3, Corpus3, Model, dossier_problems
+from stage3 import FIELDS3, Corpus3, Model, dossier_problems, routed
 from common import HERE, Mock, Service, args_parser, kinds
 
 
@@ -116,11 +116,15 @@ def judge2(corpus, body, domain, calls, epoch):
 def judge3(corpus, body, domain, calls, epoch, model, spent):
     """Stage 3. "correct" = selected value AND status right, over seven fields; problems also
     list every strict fault: candidates and order, titles, true_from, learned_at, citations."""
-    versions = corpus.versions(domain, epoch)
+    versions = routed(corpus.versions(domain, epoch), calls)
     model.add(domain, body["researched_at"], spent, versions)
     build = model.current(domain)
     total = sum(b["spent"] for b in model.dossiers[domain]["builds"])
     problems = dossier_problems(body, build, total)
+    for f in FIELDS:  # S1-118: each excerpt was served to this build by the provider it names
+        for c in body["fields"].get(f, {}).get("candidates", []):
+            problems += [f"{f}: CITATION {c.get('url')} {p}"
+                         for p in citation_problems(corpus, calls, domain, f, c.get("value"), c, (epoch,))]
     rows = {}
     for f in FIELDS3:
         got, want = body["fields"].get(f, {}), build["fields"][f]
@@ -269,6 +273,14 @@ def compare_floors(results, epoch, refresh=False):
 def renders(results):
     calls = [c for r in results for c in r["calls"] if c["method"] == "extract" and c["provider"] == "nimble"]
     rendered = [c for c in calls if c["cost"] == 3 * len(c["urls"]) and c["cost"] > 0]
+    every = [c for r in results for c in r["calls"]]
+    loads = {u for r in results for c in r["calls"] if c["method"] == "load" and c["status"] == 200
+             for u in ((r["domain"], x) for x in c["urls"])}
+    again = sum((r["domain"], u) in loads for r in results for c in r["calls"]
+                if c["method"] == "extract" and c["status"] == 200 for u in c["urls"])
+    print(f"kernel: sessions opened {sum(c['method'] == 'session' and c['status'] == 200 for c in every)}, "
+          f"pages loaded {len(loads)} ({sum(c['cost'] for c in every if c['provider'] == 'kernel')} units); "
+          f"pages read by kernel and then rendered again {again}")
     strict = sum(not f["problems"] for r in results for f in r["fields"].values())
     have = sum(f.get("candidates", 0) for r in results for f in r["fields"].values())
     want = sum(f.get("expected_candidates", 0) for r in results for f in r["fields"].values())
@@ -284,14 +296,21 @@ def gathering_problems(calls):
     if not any(c["method"] == "research" for c in calls):
         out.append("B-08: no research call in this build")
     asked = []
+    loaded = [u for c in calls if c["method"] == "load" and c["status"] == 200 for u in c["urls"]]
     for c in calls:
+        if c["provider"] == "kernel":
+            want = {"session": 0, "load": len(c["urls"]) if c["status"] == 200 else 0}.get(c["method"])
+            if want is None or c["cost"] != want:
+                out.append(f"kernel {c['method']} cost {c['cost']} (status {c['status']}, S2-013)")
+            if c["method"] == "session" and c["status"] == 429:
+                out.append("a fifth kernel session was asked for while four were open (S2-014/020)")
         if c["method"] == "extract" and c["status"] == 200:
             asked += c["urls"]
             if c["provider"] == "nimble" and c["cost"] == len(c["urls"]):
                 out.append(f"B-03: plain (not rendered) nimble extract of {c['urls']}")
-    twice = sorted({u for u in asked if asked.count(u) > 1})
+    twice = sorted({u for u in asked if asked.count(u) > 1} | {u for u in loaded if loaded.count(u) > 1})
     if twice:
-        out.append(f"URL extracted more than once in one build: {twice}")
+        out.append(f"URL read more than once by one route in one build: {twice}")
     return out
 
 

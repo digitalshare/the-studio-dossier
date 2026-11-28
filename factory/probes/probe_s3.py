@@ -18,7 +18,7 @@ from pathlib import Path
 
 from common import Mock, Service, args_parser, fixture, key
 from stage3 import (FIELDS3, Corpus3, Model, dossier_problems, feed_problems, history_problems,
-                    instant, values_problems)
+                    instant, routed, values_problems)
 
 METHODS = ["search", "extract", "research"]
 
@@ -154,7 +154,8 @@ class Run:
             self.bad.append(f"{domain}: spent {spent}, log {sum(c['cost'] for c in calls)}")
         if (body["state"] == "failed") != fail:
             self.bad.append(f"{domain}: state {body['state']} when fail={fail}")
-        self.model.add(domain, clock, spent, None if fail else self.corpus.versions(domain, epoch))
+        self.model.add(domain, clock, spent,
+                       None if fail else routed(self.corpus.versions(domain, epoch), calls))
 
     def feed(self):
         entries, since = [], 0
@@ -313,7 +314,8 @@ def edges(a):
     if set(codes) - {200, 202}:
         run.bad.append(f"concurrent refresh codes {sorted(set(codes))}")
     for x in domains:
-        run.model.add(x, t1, bodies[x]["spent_units"] - before[x], run.corpus.versions(x, 1))
+        run.model.add(x, t1, bodies[x]["spent_units"] - before[x],
+                      routed(run.corpus.versions(x, 1), run.mock.log()))
     run.times += [t0, t1]
     final = run.feed()
     for snap in snapshots:

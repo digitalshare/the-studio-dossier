@@ -331,7 +331,7 @@ def citation_problems(corpus, calls, domain, field, value, citation, epochs=(0,)
         bad.append(f"excerpt length {len(excerpt)}")
     if excerpt != excerpt.strip() and not wanted:
         bad.append("blank excerpt")
-    if provider not in ("nimble", "tavily"):
+    if provider not in ("nimble", "tavily", "kernel"):  # kernel: stage 3 (D-10)
         bad.append(f"provider {provider!r}")
     if calls is not None and not any(
             c["provider"] == provider and any(

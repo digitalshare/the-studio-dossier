@@ -47,6 +47,30 @@ def title_value(excerpt: str, title: str, domain: str):
     return found.pop() if len(found) == 1 else None
 
 
+def read_routes(calls: list) -> dict:
+    """{url: "kernel" or "nimble"}: the route of the last successful browser-text read."""
+    out = {}
+    for c in calls:
+        if c["status"] != 200:
+            continue
+        if c["provider"] == "kernel" and c["method"] == "load":
+            for url in c["urls"]:
+                out[url] = "kernel"
+        elif c["provider"] == "nimble" and c["method"] == "extract" and c["cost"] == 3 * len(c["urls"]):
+            for item in c["served"]:
+                out[item["url"]] = "nimble"
+    return out
+
+
+def routed(versions: dict, calls: list) -> dict:
+    """`versions` with each candidate's provider taken from the route that read its page. A
+    rejected kernel text followed by a render counts as the render (one text per URL, G-01)."""
+    routes = read_routes(calls)
+    return {u: {"true_from": v["true_from"],
+                "candidates": [dict(c, provider=routes.get(u, "nimble")) for c in v["candidates"]]}
+            for u, v in versions.items()}
+
+
 def parse_day(text):
     if not isinstance(text, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
         return None
@@ -176,7 +200,8 @@ class Model:
             return
         candidates = [dict(c) for v in versions.values() for c in v["candidates"]]
         for c in candidates:
-            identity = (c["field"], c["title"], trimmed(c["value"]), c["url"], "nimble")
+            c.setdefault("provider", "nimble")
+            identity = (c["field"], c["title"], trimmed(c["value"]), c["url"], c["provider"])
             c["learned_at"] = d["first"].setdefault(identity, at)
             c["retrieved_at"] = at
         fields = {f: choose(f, [c for c in candidates if c["field"] == f]) for f in FIELDS3}
@@ -291,7 +316,7 @@ def citation_check(got: list, expected: list, field: str) -> list:
         return [f"{field}: citation urls {[c.get('url') for c in got]} != {[c['url'] for c in expected]}"]
     return [f"{field}: citation excerpt {c.get('excerpt')!r} does not support {e['value']!r}"
             for c, e in zip(got, expected) if collapse(c.get("excerpt", "")) not in e["sentences"]
-            or c.get("provider") != "nimble"]
+            or c.get("provider") != e.get("provider", "nimble")]
 
 
 def dossier_problems(body: dict, build: dict, spent: int, label: str = "") -> list:
@@ -310,7 +335,7 @@ def dossier_problems(body: dict, build: dict, spent: int, label: str = "") -> li
                 bad.append(f"{f}.{member} {got.get(member, '<absent>')!r} != {want[member]!r}")
         if "learned_at" not in got or when(got.get("learned_at")) != when(want["learned_at"]):
             bad.append(f"{f}.learned_at {got.get('learned_at', '<absent>')} != {want['learned_at']}")
-        shape = lambda c: (c.get("title"), c.get("value"), c.get("url"), c.get("selected"),  # noqa: E731
+        shape = lambda c: (c.get("title"), c.get("value"), c.get("url"), c.get("provider"), c.get("selected"),  # noqa: E731
                            c.get("true_from", "<absent>"), when(c.get("learned_at")),
                            when(c.get("retrieved_at")))
         theirs = [shape(c) for c in got.get("candidates", [])]

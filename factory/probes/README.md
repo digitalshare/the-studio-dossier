@@ -111,3 +111,14 @@ python probe_s3_upgrade.py --source1 STAGE1 --source2 STAGE2 --service S --servi
 python probe_s3_restart.py CONTAINER --service S    # SIGKILL and start the same container
 python probe_ui_s3.py NEW_DIR --service S --mock M  # executives on the screens
 ```
+
+Kernel route (D-10). The meter and model take each page's provider from the call log. For a
+test-only mock that runs its browser as root (producer, stage 3), use your own name and port:
+
+```sh
+docker run -d --name editor-web-root --user root --shm-size=1g --network editor-net \
+  -e MOCK_ADMIN_TOKEN=editor-admin -v CORPUS_DIR:/data/corpus:ro -p 127.0.0.1:18492:8080 editor-mockweb
+# service: add -e KERNEL_API_KEY=local -e KERNEL_BASE_URL=http://MOCK_NAME:8080/kernel
+# render fallback with KERNEL_* set: mock fault kernel ["session"] or ["load"] "error"
+```
+
