@@ -263,3 +263,4 @@ Routes to browser text, per page:
   - Accepted risk under B-19: budget-limited reads. The floor shows that with render alone 11 of 24 sample company-epochs cannot read every evidence page within 80 units, so status or the selected value can be wrong where an unread page holds a candidate (S2-022, S2-044).
   - Audit at 4aae3e4: S2-012..S2-015 and S2-020 are not applicable while no browser vendor is used. Verdict there: ACCEPT by reading, recorded by the producer.
 - D-10 (producer) amends D-09 for stage-3/ only: kernel is the preferred reader there. See stage-3.md. For stage-2/ D-09 stands.
+- Note on D-09 (producer's later report, passing on the editor's; not measured by this seat): kernel sessions have since opened on the normal mock here, so D-09's statement that Chromium does not start no longer holds as a settled fact. The cause of the earlier failure is unconfirmed. D-09 still stands for stage-2/, which is frozen and has no kernel reader.
