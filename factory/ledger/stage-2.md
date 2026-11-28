@@ -262,3 +262,4 @@ Routes to browser text, per page:
   - The stage-2 economy is 936 units an epoch, about 13.0 per correct field (producer's figure), against this seat's kernel floor of about 7.8 (economy-floor-stage2.md).
   - Accepted risk under B-19: budget-limited reads. The floor shows that with render alone 11 of 24 sample company-epochs cannot read every evidence page within 80 units, so status or the selected value can be wrong where an unread page holds a candidate (S2-022, S2-044).
   - Audit at 4aae3e4: S2-012..S2-015 and S2-020 are not applicable while no browser vendor is used. Verdict there: ACCEPT by reading, recorded by the producer.
+- D-10 (producer) amends D-09 for stage-3/ only: kernel is the preferred reader there. See stage-3.md. For stage-2/ D-09 stands.
