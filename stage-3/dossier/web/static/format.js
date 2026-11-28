@@ -11,6 +11,14 @@ export const FIELDS = [
 
 export const FIELD_LABEL = Object.fromEntries(FIELDS);
 
+// Stage 3: the seventh field. It has no test ids on any screen; screens show it with
+// their own markup (spec: the stage-2 test ids name the six fields only).
+export const EXEC_TITLES = [
+  ["cfo", "Chief financial officer", "CFO"],
+  ["coo", "Chief operating officer", "COO"],
+  ["cto", "Chief technology officer", "CTO"],
+];
+
 const STATUS = { known: "Known", contested: "Contested", unknown: "Unknown" };
 const STATE = { building: "Building", ready: "Ready", failed: "Failed" };
 const KIND = { own: "Company site", filing: "Filing", news: "News", aggregator: "Aggregator" };

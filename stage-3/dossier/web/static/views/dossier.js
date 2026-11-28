@@ -6,7 +6,7 @@
 import { Reads, Write } from "../api.js";
 import { chip, h, loading, notice, replace, safeLink } from "../dom.js";
 import {
-  FIELDS, dataValue, kindLabel, providerLabel, statusLabel, units, value, when,
+  EXEC_TITLES, FIELDS, dataValue, kindLabel, providerLabel, statusLabel, units, value, when,
 } from "../format.js";
 import { notFound } from "./common.js";
 
@@ -110,7 +110,8 @@ export function renderDossier(app, domain) {
           h("a", { class: "button", href: `/dossiers/${encodeURIComponent(d.domain)}/evidence`, testid: "dossier-evidence-link" },
             "All evidence")),
         actionSlot),
-      h("section", { class: "fields" }, FIELDS.map(([name, label]) => fieldCard(name, label, d.fields[name], d))));
+      h("section", { class: "fields" }, FIELDS.map(([name, label]) => fieldCard(name, label, d.fields[name], d)),
+        d.fields.executives ? executivesCard(d.fields.executives, d) : null));
     // Redrawing while building must not take keyboard focus away from the user's control.
     if (focused) document.getElementById(focused)?.focus();
   }
@@ -170,6 +171,38 @@ function fieldCard(name, label, field, d) {
         // a stable id keeps keyboard focus on the link when a poll redraws the dossier
         safeLink(c.url, c.url, { class: "break", id: `citation-link-${name}-${i + 1}` }),
         sourceFacts(candidates, c))))));
+}
+
+// The executives (stage 3): one row per title, the selected person and the sources naming
+// them for that title. A stage-1 or stage-2 API has no such field, and nothing is shown.
+function executivesCard(field, d) {
+  const candidates = field.candidates || [];
+  const members = new Map((field.value || []).map((m) => [m.title, m.name]));
+  return h("article", { class: "field executives", dataset: { status: field.status } },
+    h("div", { class: "field-top" },
+      h("span", { class: "field-label" }, "Executives"),
+      chip(field.status, statusLabel(field.status))),
+    field.status === "contested"
+      ? h("p", { class: "muted" }, "Sources disagree on at least one title. Each title shows its most authoritative, most recent source.")
+      : null,
+    h("dl", { class: "members" }, EXEC_TITLES.flatMap(([title, label, short]) => {
+      const name = members.get(title);
+      const sources = name === undefined ? []
+        : candidates.filter((c) => c.title === title && dataValue(c.value).trim() === dataValue(name).trim());
+      return [
+        h("dt", { class: "field-label" }, label, " ", h("span", { class: "muted" }, `(${short})`)),
+        h("dd", {},
+          name === undefined
+            ? h("p", { class: "field-none" }, noValueText(d))
+            : h("p", { class: "member-name break" }, name),
+          sources.length ? h("ol", { class: "citations", "aria-label": `${label} sources` }, sources.map((c) =>
+            h("li", { class: "citation" },
+              h("blockquote", { class: "break" }, `“${c.excerpt}”`),
+              h("div", { class: "meta" },
+                safeLink(c.url, c.url, { class: "break" }),
+                sourceFacts(candidates, c))))) : null),
+      ];
+    })));
 }
 
 // Kind, provider and publication time, in the same order and words as the evidence screen.

@@ -152,6 +152,10 @@ Behaviour worth knowing:
   so a delayed earlier answer never overwrites a later one and slow reads still apply.
 - Every request, body included, has 10 s; past that its outcome is uncertain.
 - `/contested` reads the whole list, then each dossier, six at a time.
+- Executives (stage 3) appear as a full-width card after the six fields on the dossier
+  screen (one row per title with its person and sources) and as a section on the evidence
+  screen (candidates by title). They carry no test ids, and `/contested` lists only the six
+  fields (the screens' test ids name those six).
 - A 401 on any read or write signs the browser out and opens sign-in, coming back after
   (one place: `api.js`).
 - Against a stage-1 API (before an export/import upgrade, ruling B-21) the screens work
