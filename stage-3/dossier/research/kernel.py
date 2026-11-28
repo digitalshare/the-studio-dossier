@@ -67,7 +67,12 @@ class KernelPool:
         per_load = sorted(self._load_times)[len(self._load_times) // 2] if self._load_times else 0.5
         return math.ceil((len(self._waiters) + 1) / MAX_SESSIONS) * per_load
 
-    async def acquire(self) -> Any:
+    async def acquire(self, wait_limit: float) -> Any:
+        """A session for one load: an idle one, a newly opened one while fewer than
+        ``MAX_SESSIONS`` are open, or the next one given back, waiting at most
+        ``wait_limit`` seconds. The caller must hand it back with ``give_back`` on every
+        exit. Cancellation never loses a session: one handed over meanwhile goes back."""
+        deadline = time.monotonic() + wait_limit
         while True:
             if not self.usable():
                 raise KernelUnavailable("kernel is resting after a refused open")
@@ -79,23 +84,54 @@ class KernelPool:
                     return await self._router.open_browser("kernel")
                 except asyncio.CancelledError:
                     self._open -= 1
+                    self._wake_one(None)
                     raise
-                except Exception as exc:  # noqa: BLE001 - any refusal: rest, read another way
+                except Exception as exc:  # noqa: BLE001 - any refusal: read another way
                     self._open -= 1
-                    busy = getattr(exc, "status_code", None) == 429 or "429" in str(exc)
-                    self._rest_until = time.monotonic() + (BUSY_COOLDOWN if busy else OPEN_COOLDOWN)
-                    self._wake_all()
+                    self._refused(exc)
                     raise KernelUnavailable(f"kernel open refused: {exc}") from exc
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise KernelUnavailable("no kernel session free in time")
             waiter = asyncio.get_running_loop().create_future()
             self._waiters.append(waiter)
             try:
-                handle = await waiter
-            finally:
-                if waiter in self._waiters:
-                    self._waiters.remove(waiter)
+                await asyncio.wait({waiter}, timeout=left)
+            except asyncio.CancelledError:
+                self._abandon(waiter)
+                raise
+            if not waiter.done():
+                self._abandon(waiter)
+                raise KernelUnavailable("no kernel session free in time")
+            if waiter in self._waiters:
+                self._waiters.remove(waiter)
+            handle = waiter.result()
             if handle is not None:
                 return handle
             # None: a session ended; loop to open a new one or wait again
+
+    def _abandon(self, waiter: asyncio.Future[Any]) -> None:
+        """A waiter gives up (cancelled or out of time): a session already handed to it goes
+        back to the pool."""
+        if waiter in self._waiters:
+            self._waiters.remove(waiter)
+        if waiter.done() and not waiter.cancelled():
+            handle = waiter.result()
+            if handle is not None:
+                self.give_back(handle, healthy=True)
+            else:
+                self._wake_one(None)
+        else:
+            waiter.cancel()
+
+    def _refused(self, exc: Exception) -> None:
+        """An open was refused. With other sessions open the pool goes on serving with
+        those; with none, it rests (briefly when the vendor only said it is busy)."""
+        if self._open > 0:
+            return
+        busy = getattr(exc, "status_code", None) == 429 or "429" in str(exc)
+        self._rest_until = time.monotonic() + (BUSY_COOLDOWN if busy else OPEN_COOLDOWN)
+        self._wake_all()
 
     def give_back(self, handle: Any, healthy: bool, took: float | None = None) -> None:
         """Return a session after one load; an unhealthy one is released and not reused."""
@@ -115,9 +151,13 @@ class KernelPool:
         self._last_used[id(handle)] = now
         asyncio.get_running_loop().call_later(IDLE_RELEASE, self._expire, handle, now)
 
-    async def load(self, handle: Any, url: str) -> str:
-        """The page's browser text, as the browser shows it once loaded."""
-        await handle.goto(url, timeout=LOAD_TIMEOUT)
+    async def goto(self, handle: Any, url: str) -> int | None:
+        """Load ``url``; the HTTP status of its response (None when there was none)."""
+        state = await handle.goto(url, timeout=LOAD_TIMEOUT)
+        return state.status_code
+
+    async def read(self, handle: Any) -> str:
+        """The loaded page's browser text."""
         document = await handle.read(format="text", timeout=LOAD_TIMEOUT)
         return document.content or ""
 

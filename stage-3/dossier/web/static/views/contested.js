@@ -49,7 +49,7 @@ export async function renderContested(app) {
     items.length
       ? h("ul", { class: "list", testid: "contested-list" }, items)
       : h("div", { class: "empty", testid: "empty-contested" }, dossiers.some(Boolean)
-        ? "No field is contested: for every field, the sources agree."
+        ? "None of these fields is contested: the sources agree on each legal name, headquarters, chief executive, founding year, headcount and funding."
         : "No dossiers yet, so nothing is contested. Research a company to start one."));
 }
 

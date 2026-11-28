@@ -6,7 +6,7 @@ system time. Every timestamp the service records or returns is read from here.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from fractions import Fraction
 
 
@@ -57,17 +57,21 @@ def parse_rfc3339(text: str) -> datetime | None:
         return None
 
 
-_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
-_ONE_SECOND = timedelta(seconds=1)
+_EPOCH_DAY = date(1970, 1, 1).toordinal()
 
 
 def rfc3339_instant(text: str) -> Fraction | None:
     """The exact instant of an RFC 3339 date-time, in seconds since 1970 UTC, with every
-    fractional digit kept (``parse_rfc3339`` keeps six); None when ``text`` is not one."""
+    fractional digit kept (``parse_rfc3339`` keeps six); None when ``text`` is not one.
+    Computed from the fields, so no valid time overflows (0001-01-01T00:00:00+01:00 is
+    before year 1 in UTC)."""
     moment = parse_rfc3339(text)
     if moment is None:
         return None
-    whole = (moment.replace(microsecond=0) - _EPOCH) // _ONE_SECOND
+    offset = moment.utcoffset()
+    assert offset is not None
+    whole = ((moment.date().toordinal() - _EPOCH_DAY) * 86400 + moment.hour * 3600
+             + moment.minute * 60 + moment.second - int(offset.total_seconds()))
     fraction = re.search(r"\.([0-9]+)", text)
     digits = fraction.group(1) if fraction else "0"
     return Fraction(whole) + Fraction(int(digits), 10 ** len(digits))
@@ -90,7 +94,12 @@ def parse_date(text: str) -> date | None:
 def utc_date(timestamp: str | None) -> str | None:
     """The UTC date (YYYY-MM-DD) of a valid RFC 3339 timestamp, else None."""
     moment = parse_rfc3339(timestamp) if timestamp else None
-    return moment.astimezone(timezone.utc).date().isoformat() if moment else None
+    if moment is None:
+        return None
+    try:
+        return moment.astimezone(timezone.utc).date().isoformat()
+    except OverflowError:  # the UTC date is before year 1 or after 9999: no date
+        return None
 
 
 def format_rfc3339(when: datetime | None) -> str | None:

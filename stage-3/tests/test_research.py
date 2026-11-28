@@ -393,3 +393,23 @@ def test_a_previous_page_that_no_longer_names_the_company_is_read_first_of_the_b
     run_engine(router, previous)
     rendered = [u for _, u in calls(router, "render")]
     assert len(rendered) == 3 and strangers[-1]["url"] in rendered  # ruling B-06
+
+
+def test_new_promising_pages_come_before_pages_that_never_gave_a_candidate():
+    """H1: on a tight budget a refresh reaches the new page holding the new CEO before it
+    rereads the old pages that never held a value (which stay due, never blind reads)."""
+    old = [_page(f"https://acme-robotics.test/old{i}", "Acme Robotics makes robot arms.",
+                 static="Acme Robotics makes robot arms.") for i in range(25)]
+    new = _page("https://news.test/acme-robotics-new-ceo", "Lee Park is the CEO of Acme Robotics.",
+                kind="news")
+    router = ManyPages(old + [new])  # each query finds ten more pages
+    from dossier.research import BuildJob
+    from dossier.research.engine import Settings, WebEngine
+
+    engine = WebEngine(Settings())
+    engine._router = router  # noqa: SLF001
+    job = BuildJob(domain="acme-robotics.test", previous={}, record_spend=lambda u: None,
+                   known_pages={p["url"]: "nimble" for p in old})
+    result = asyncio.run(engine.research(job))
+    assert ("render", new["url"]) in router.calls
+    assert [c.value for c in result.fields["ceo"]] == ["Lee Park"]

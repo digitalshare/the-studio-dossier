@@ -1,21 +1,26 @@
 """Durable state (stage 3, Restarts): every acknowledged write survives an abrupt stop.
 
 The in-memory ``State`` serves every read; this journal is its copy on disk, a SQLite
-database on the container's filesystem in WAL mode with ``synchronous=FULL``, so a
-transaction is on disk when ``commit`` returns. Each write handler commits what it changed
-in one transaction before it answers, and between the change and the commit there is no
-``await``, so the disk never holds a state the service did not have.
+database on the container's filesystem in WAL mode with ``synchronous=NORMAL``: a committed
+transaction survives the process being killed (only a power loss could drop the last
+ones, which a container stop is not). Each write handler commits what it changed in one
+transaction before it answers, and between the change and the commit there is no
+``await``, so the disk never holds a state the service did not have. If a commit fails the
+process stops, so a restart serves what the disk holds rather than memory it lacks.
 
-What is kept: users, tokens, stored idempotent responses, each dossier (as its stage-3
-export, plus the running build's start and the spend already served), the change feed and
-its counters, and the clock once reset or ``POST /_test/clock`` has set it. Reset and import
-rewrite everything in one transaction. On start the service loads it all; a build that was
-running at the stop is closed as a failed build at its own time with what it had spent
-(ruling G-09), and the clock reads what it read before (restart only: import never sets it).
+What is kept: users, tokens, stored idempotent responses, each dossier (its stage-3 export
+without the builds, plus the running build's start and its spend, saved at each charge),
+each completed build as its own row (written once), the change feed and its counters, and
+the clock once reset or ``POST /_test/clock`` has set it. Reset and import rewrite
+everything in one transaction. On start the service loads it all; a build that was running
+at the stop is logged as a failed build at its own time with what it had spent, without
+changing the dossier's outcome (ruling G-09 as clarified), and the clock reads what it read
+before (restart only: import never sets it).
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 from datetime import datetime
@@ -25,6 +30,8 @@ from dossier.clock import format_rfc3339, parse_rfc3339
 from dossier.store import Dossier, IdempotencyScope, State, StoredResponse, User
 from dossier.timeline import BuildRecord, FeedEntry
 
+log = logging.getLogger("dossier.journal")
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, doc TEXT NOT NULL);
@@ -32,6 +39,8 @@ CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, user_id TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS responses (scope TEXT PRIMARY KEY, doc TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS dossiers (domain TEXT PRIMARY KEY, doc TEXT NOT NULL,
                                      running TEXT);
+CREATE TABLE IF NOT EXISTS builds (domain TEXT NOT NULL, seq INTEGER NOT NULL,
+                                   doc TEXT NOT NULL, PRIMARY KEY (domain, seq));
 CREATE TABLE IF NOT EXISTS feed (seq INTEGER PRIMARY KEY, doc TEXT NOT NULL);
 """
 
@@ -47,7 +56,7 @@ class Journal:
         self._db = sqlite3.connect(os.path.join(directory, "dossier.db"), isolation_level=None,
                                    check_same_thread=False)
         self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA synchronous=FULL")
+        self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.executescript(_SCHEMA)
 
     # Writes: each one transaction
@@ -60,10 +69,20 @@ class Journal:
         with _transaction(self._db) as db:
             self._write(db, state, users, tokens, responses, dossiers, feed, clock)
 
+    def save_spend(self, dossier: Dossier) -> None:
+        """A running build's spend, saved as it is charged (one small update)."""
+        run = dossier.build
+        if run is None:
+            return
+        with _transaction(self._db) as db:
+            db.execute("UPDATE dossiers SET running = ? WHERE domain = ?", (json.dumps(
+                {"started_at": format_rfc3339(run.started_at), "spent": run.spent}),
+                dossier.domain))
+
     def replace(self, state: State, clock: datetime | None) -> None:
         """Reset or import: the whole state at once (and the clock for a reset)."""
         with _transaction(self._db) as db:
-            for table in ("users", "tokens", "responses", "dossiers", "feed"):
+            for table in ("users", "tokens", "responses", "dossiers", "builds", "feed"):
                 db.execute(f"DELETE FROM {table}")
             db.execute("DELETE FROM meta WHERE key != 'clock'")
             self._write(db, state, state.users.values(), state.tokens, state.responses,
@@ -73,7 +92,7 @@ class Journal:
                tokens: Iterable[str], responses: Iterable[IdempotencyScope],
                dossiers: Iterable[Dossier], feed: Iterable[FeedEntry],
                clock: datetime | None) -> None:
-        from dossier.snapshot import dossier_doc, feed_doc  # one shape for disk and export
+        from dossier.snapshot import build_doc, dossier_doc, feed_doc  # disk shape = export
 
         for user in users:
             db.execute("INSERT OR REPLACE INTO users VALUES (?, ?)", (user.id, json.dumps(
@@ -91,10 +110,14 @@ class Journal:
             run = dossier.build
             running = None if run is None else json.dumps(
                 {"started_at": format_rfc3339(run.started_at), "spent": run.spent})
-            if run is not None:
-                run.persisted_spent = run.spent
+            doc = dossier_doc(dossier)
+            del doc["builds"]  # each build is its own row, written once
             db.execute("INSERT OR REPLACE INTO dossiers VALUES (?, ?, ?)",
-                       (dossier.domain, json.dumps(dossier_doc(dossier)), running))
+                       (dossier.domain, json.dumps(doc), running))
+            for build in dossier.builds[dossier.stored_builds:]:
+                db.execute("INSERT OR REPLACE INTO builds VALUES (?, ?, ?)",
+                           (dossier.domain, build.seq, json.dumps(build_doc(build))))
+            dossier.stored_builds = len(dossier.builds)
         for entry in feed:
             db.execute("INSERT OR REPLACE INTO feed VALUES (?, ?)",
                        (entry.seq, json.dumps(feed_doc(entry))))
@@ -125,9 +148,13 @@ class Journal:
             stored = json.loads(doc)
             state.responses[tuple(json.loads(scope))] = StoredResponse(
                 request=stored["request"], status=stored["status"], body=stored["body"])
+        builds: dict[str, list[Any]] = {}
+        for domain, doc in db.execute("SELECT domain, doc FROM builds ORDER BY domain, seq"):
+            builds.setdefault(domain, []).append(json.loads(doc))
         interrupted = []
-        for doc, running in db.execute("SELECT doc, running FROM dossiers"):
-            dossier = dossier_from_doc(json.loads(doc))
+        for domain, doc, running in db.execute("SELECT domain, doc, running FROM dossiers"):
+            dossier = dossier_from_doc({**json.loads(doc), "builds": builds.get(domain, [])})
+            dossier.stored_builds = len(dossier.builds)
             state.dossiers[dossier.domain] = dossier
             if running is not None:
                 interrupted.append((dossier, json.loads(running)))
@@ -145,15 +172,14 @@ class Journal:
 
 
 def _close_interrupted(state: State, dossier: Dossier, running: dict[str, Any]) -> None:
-    """A build cut off by a stop counts as a failed build at its own time, charged what it
-    had spent (ruling G-09); the dossier keeps its last completed build's fields."""
+    """A build cut off by a stop is logged as a failed build at its own time, charged what
+    it had spent; the dossier keeps its last completed build's outcome and fields (G-09)."""
     started = parse_rfc3339(running["started_at"])
     assert started is not None
     dossier.builds.append(BuildRecord(seq=state.next_build_seq, time=started,
                                       outcome="failed", spent=running["spent"]))
     state.next_build_seq += 1
     dossier.spent_completed += running["spent"]
-    dossier.outcome = "failed"
     dossier.build = None
 
 
@@ -166,5 +192,14 @@ class _transaction:
         return self._db
 
     def __exit__(self, kind: Any, *_: Any) -> None:
-        self._db.execute("COMMIT" if kind is None else "ROLLBACK")
+        try:
+            self._db.execute("COMMIT" if kind is None else "ROLLBACK")
+        except sqlite3.Error:
+            # Memory already holds a change the disk does not: stop, and let the restart
+            # serve what the disk holds.
+            log.critical("journal commit failed; stopping", exc_info=True)
+            os._exit(70)
+        if kind is not None and issubclass(kind, sqlite3.Error):
+            log.critical("journal write failed; stopping")
+            os._exit(70)
 

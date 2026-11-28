@@ -35,7 +35,6 @@ class User:
 class RunningBuild:
     started_at: datetime  # the build's time: the clock when its request was received
     spent: int = 0        # units of the provider calls this build has made so far
-    persisted_spent: int = 0  # of which the journal holds (a served figure never falls)
 
 
 @dataclass
@@ -59,6 +58,7 @@ class Dossier:
     # Units spent before the kept builds (state imported without its builds); counted in
     # every as_of total.
     imported_spent: int = 0
+    stored_builds: int = 0  # how many of ``builds`` the journal already holds
 
     @property
     def state(self) -> str:

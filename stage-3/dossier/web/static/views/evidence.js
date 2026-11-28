@@ -43,24 +43,13 @@ export async function renderEvidence(app, domain) {
         h("div", { class: "candidates", testid: `evidence-${name}` },
           field.candidates === undefined ? citedOnly(name, field)
           : field.candidates.length === 0 ? empty(name)
-          : field.candidates.map((c, i) =>
-            h("article", {
-              class: "candidate", testid: `candidate-${name}-${i + 1}`,
-              dataset: {
-                value: dataValue(c.value), provider: c.provider, kind: c.kind || "", url: c.url,
-                publishedAt: c.published_at || "", selected: String(c.selected),
-              },
+          : field.candidates.map((c, i) => candidateCard(c, value(name, c.value), {
+            testid: `candidate-${name}-${i + 1}`,
+            dataset: {
+              value: dataValue(c.value), provider: c.provider, kind: c.kind || "", url: c.url,
+              publishedAt: c.published_at || "", selected: String(c.selected),
             },
-            h("div", { class: "section-head" },
-              h("span", { class: "value break" }, value(name, c.value)),
-              c.selected ? h("span", { class: "badge selected" }, "Selected") : null),
-            h("blockquote", { class: "break" }, `“${c.excerpt}”`),
-            h("div", { class: "meta" },
-              safeLink(c.url, c.url, { class: "break" }),
-              h("span", { class: "badge" }, kindLabel(c.kind)),
-              h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`),
-              h("span", {}, c.published_at ? `published ${when(c.published_at)}` : "no publication date"),
-              h("span", { class: "muted" }, `retrieved ${when(c.retrieved_at)}`))))));
+          }))));
     }),
     d.fields.executives ? executivesEvidence(d.fields.executives) : null);
 }
@@ -80,18 +69,24 @@ function executivesEvidence(field) {
         mine.length === 0
           ? h("p", { class: "muted" }, "No source names one.")
           : h("div", { class: "candidates" }, mine.map((c) =>
-            h("article", { class: "candidate", dataset: { selected: String(c.selected) } },
-              h("div", { class: "section-head" },
-                h("span", { class: "value break" }, c.value),
-                c.selected ? h("span", { class: "badge selected" }, "Selected") : null),
-              h("blockquote", { class: "break" }, `“${c.excerpt}”`),
-              h("div", { class: "meta" },
-                safeLink(c.url, c.url, { class: "break" }),
-                h("span", { class: "badge" }, kindLabel(c.kind)),
-                h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`),
-                h("span", {}, c.published_at ? `published ${when(c.published_at)}` : "no publication date"),
-                h("span", { class: "muted" }, `retrieved ${when(c.retrieved_at)}`))))));
+            candidateCard(c, c.value, { dataset: { selected: String(c.selected) } }))));
     }));
+}
+
+// One candidate: its value, whether it is selected, the quoted excerpt and its source.
+// ``props`` adds the six fields' test id and data attributes (executives take none).
+function candidateCard(c, shownValue, props) {
+  return h("article", { class: "candidate", ...props },
+    h("div", { class: "section-head" },
+      h("span", { class: "value break" }, shownValue),
+      c.selected ? h("span", { class: "badge selected" }, "Selected") : null),
+    h("blockquote", { class: "break" }, `“${c.excerpt}”`),
+    h("div", { class: "meta" },
+      safeLink(c.url, c.url, { class: "break" }),
+      h("span", { class: "badge" }, kindLabel(c.kind)),
+      h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`),
+      h("span", {}, c.published_at ? `published ${when(c.published_at)}` : "no publication date"),
+      h("span", { class: "muted" }, `retrieved ${when(c.retrieved_at)}`)));
 }
 
 function empty(name) {

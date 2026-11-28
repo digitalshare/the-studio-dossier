@@ -193,13 +193,15 @@ function executivesCard(field, d) {
         h("dt", { class: "field-label" }, label, " ", h("span", { class: "muted" }, `(${short})`)),
         h("dd", {},
           name === undefined
-            ? h("p", { class: "field-none" }, noValueText(d))
+            // Executives may never have been researched (state imported from stage 1 or 2):
+            // say "yet" rather than claim the sources were searched for this title.
+            ? h("p", { class: "field-none" }, d.researched_at ? "Not found yet" : noValueText(d))
             : h("p", { class: "member-name break" }, name),
-          sources.length ? h("ol", { class: "citations", "aria-label": `${label} sources` }, sources.map((c) =>
+          sources.length ? h("ol", { class: "citations", "aria-label": `${label} sources` }, sources.map((c, i) =>
             h("li", { class: "citation" },
               h("blockquote", { class: "break" }, `“${c.excerpt}”`),
               h("div", { class: "meta" },
-                safeLink(c.url, c.url, { class: "break" }),
+                safeLink(c.url, c.url, { class: "break", id: `exec-link-${title}-${i + 1}` }),
                 sourceFacts(candidates, c))))) : null),
       ];
     })));

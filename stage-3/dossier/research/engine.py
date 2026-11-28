@@ -127,9 +127,10 @@ class _Build:
         self.blind_reads = 0
         self.researched = False                  # the research has answered or failed
         # Pages the last ready build drew candidates from (B-06), and every page an earlier
-        # ready build read (G-10): due when this build finds them, never blind reads.
-        self.previous = ({c.url for found in job.previous.values() for c in found}
-                         | set(job.known_pages))
+        # ready build read (G-10): due when this build finds them, never blind reads. Pages
+        # that never gave a candidate come after new pages that look promising (H1).
+        self.with_candidates = {c.url for found in job.previous.values() for c in found}
+        self.previous = self.with_candidates | set(job.known_pages)
         words = [re.escape(w) for w in self.company.name.split()]
         self._url_name = re.compile(r"(?<![a-z0-9])" + r"(?:-|_|\+|%20)".join(words)
                                     + r"(?![a-z0-9])", re.IGNORECASE)
@@ -238,7 +239,8 @@ class _Build:
         candidates = [u for u in dict.fromkeys([*self.cited, *rank]) if u not in self.read]
         signalled = [u for u in candidates
                      if u in self.cited or u in self.previous or self._signalled(u)]
-        signalled.sort(key=lambda u: (u not in self.cited, u not in self.previous,
+        signalled.sort(key=lambda u: (u not in self.cited, self._empty_before(u),
+                                      u not in self.with_candidates,
                                       -self._promise(u), not self._own_host(u),
                                       rank.get(u, (0, 0))))
         def due(url: str) -> bool:
@@ -267,7 +269,7 @@ class _Build:
 
     async def _read_one(self, url: str) -> None:
         try:
-            text, provider = await self.gw.read_page(url, self.job.known_pages.get(url))
+            text, provider = await self.gw.read_page(url)
         except CallFailed as exc:
             log.info("%s: %s", self.company.domain, exc)
             self.read.discard(url)  # not read: a later step may try again
@@ -279,6 +281,11 @@ class _Build:
                 _PAGE_READERS, _read_page, text, self.company)
             self.evidence.add_supported(url, provider, supported, meta)
             self._publish()
+
+    def _empty_before(self, url: str) -> bool:
+        """An earlier build read this page and it gave no candidate (nor does its snippet
+        show any now): read after the pages likely to hold candidates."""
+        return url in self.previous and url not in self.with_candidates and self._promise(url) == 0
 
     def _promise(self, url: str) -> int:
         """How likely a page is to hold candidates, judged from its search snippet (which

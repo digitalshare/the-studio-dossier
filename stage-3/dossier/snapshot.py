@@ -73,6 +73,10 @@ def dossier_doc(dossier: Dossier) -> dict[str, Any]:
     return _dossier_json(dossier)
 
 
+def build_doc(build: BuildRecord) -> dict[str, Any]:
+    return _build_json(build)
+
+
 def feed_doc(entry: FeedEntry) -> dict[str, Any]:
     return {"seq": entry.seq, "domain": entry.domain, "field": entry.field, "type": entry.type,
             "from": entry.before, "to": entry.after, "true_from": entry.true_from,
@@ -160,6 +164,24 @@ def _value(name: str, value: Any) -> Any:
                f"`{name}` must be a non-empty string without surrounding whitespace")
         if name == "headcount_range":
             _check(value in HEADCOUNT_LABELS, "`headcount_range` must be one of the ranges")
+    return value
+
+
+def _selected(name: str, value: Any) -> Any:
+    """A selected value as history and the feed hold it: null, a value of the field, or
+    for executives a list of {title, name} in title order, each title once."""
+    if value is None:
+        return None
+    if name != EXECUTIVES:
+        return _value(name, value)
+    _check(isinstance(value, list) and value, "executives value must be a non-empty list")
+    titles = []
+    for member in value:
+        _check(isinstance(member, dict) and set(member) == {"title", "name"}
+               and member["title"] in EXEC_TITLES, "executives member")
+        _value("ceo", member["name"])
+        titles.append(member["title"])
+    _check(titles == [t for t in EXEC_TITLES if t in titles], "executives members in title order")
     return value
 
 
@@ -305,11 +327,12 @@ def _stage3_dossier(raw: dict[str, Any]) -> Dossier:
         _check(isinstance(entries, list), "history entries")
         for e in entries:
             _check(isinstance(e, dict) and e.get("type") in HISTORY_TYPES
-                   and e.get("build_seq") in seqs, "history entry")
+                   and _is_int(e.get("build_seq")) and e["build_seq"] in seqs, "history entry")
             citations = e.get("citations")
             _check(isinstance(citations, list), "history citations")
             dossier.history[name].append(HistoryEntry(
-                e["type"], e.get("value"), _date_or_none(e.get("true_from"), "history true_from"),
+                e["type"], _selected(name, e.get("value")),
+                _date_or_none(e.get("true_from"), "history true_from"),
                 _moment(e.get("learned_at"), "history learned_at"),
                 tuple(_source(c) for c in citations), e["build_seq"]))
     first_seen = raw.get("first_seen")
@@ -328,7 +351,8 @@ def dossier_from_doc(doc: dict[str, Any]) -> Dossier:
 
 
 def feed_from_doc(e: dict[str, Any]) -> FeedEntry:
-    return FeedEntry(e["seq"], e["domain"], e["field"], e["type"], e.get("from"), e.get("to"),
+    return FeedEntry(e["seq"], e["domain"], e["field"], e["type"],
+                     _selected(e["field"], e.get("from")), _selected(e["field"], e.get("to")),
                      _date_or_none(e.get("true_from"), "feed true_from"),
                      _moment(e.get("learned_at"), "feed learned_at"))
 
@@ -374,7 +398,8 @@ def import_state(envelope: dict[str, Any]) -> State:
         last = 0
         for e in _list_of_objects(raw, "feed"):
             _check(_is_int(e.get("seq")) and last < e["seq"] < state.next_seq
-                   and e.get("domain") in state.dossiers and e.get("field") in ALL_FIELDS
+                   and _is_str(e.get("domain")) and e["domain"] in state.dossiers
+                   and _is_str(e.get("field")) and e["field"] in ALL_FIELDS
                    and e.get("type") in ("change", "correction"), "feed entry")
             last = e["seq"]
             state.feed.append(feed_from_doc(e))

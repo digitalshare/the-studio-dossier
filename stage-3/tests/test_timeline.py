@@ -313,7 +313,14 @@ def test_stage2_export_imports_as_one_ready_build():
     lambda s: s["dossiers"][0]["builds"][0].update(time="yesterday"),
     lambda s: s["dossiers"][0]["history"]["ceo"][0].update(type="sideways"),
     lambda s: s.update(next_seq="1"),
-], ids=["feed-seq", "build-time", "history-type", "next-seq"])
+    lambda s: s["dossiers"][0]["history"]["ceo"][0].update(build_seq=[1]),
+    lambda s: s["dossiers"][0]["history"]["ceo"][0].update(value={"x": 1}),
+    lambda s: s["feed"].append({"seq": 1, "domain": [ACME], "field": "ceo", "type": "change",
+                                "learned_at": NOW}),
+    lambda s: s["feed"].append({"seq": 1, "domain": ACME, "field": "ceo", "type": "change",
+                                "from": {"x": 1}, "to": None, "learned_at": NOW}),
+], ids=["feed-seq", "build-time", "history-type", "next-seq", "build-seq-list",
+        "history-object", "feed-domain-list", "feed-from-object"])
 def test_invalid_stage3_state_is_refused(break_it):
     async def t(api):
         await build(api, {"ceo": (cand("Dana Ruiz", "https://acme-robotics.test/a"),)},
@@ -323,3 +330,11 @@ def test_invalid_stage3_state_is_refused(break_it):
         assert (await api.http.post("/_test/import", json=exported)).status_code == 422
         assert (await get(api, f"/dossiers/{ACME}")).status_code == 200  # nothing changed
     run(t)
+
+
+def test_extreme_valid_timestamps_never_raise():
+    from dossier.clock import utc_date
+    from dossier.research.pages import page_meta
+    assert utc_date("0001-01-01T00:00:00+01:00") is None
+    assert utc_date("9999-12-31T23:59:59-01:00") is None
+    assert page_meta("Kind: news\nPublished: 0001-01-01T00:00:00+01:00\n\nx")[2] is None

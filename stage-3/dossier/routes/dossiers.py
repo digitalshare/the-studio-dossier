@@ -125,14 +125,6 @@ def _as_of(request: Request) -> tuple[str, Fraction] | None:
     return text, moment
 
 
-def _keep_served_spend(state: State, dossiers: list[Dossier]) -> None:
-    """Before a read shows a running build's spend, put it on disk: after a restart
-    spent_units never falls below a figure already served (ruling G-09)."""
-    unsaved = [d for d in dossiers if d.build is not None and d.build.spent > d.build.persisted_spent]
-    if unsaved:
-        state.persist(dossiers=unsaved)
-
-
 def _dossier_or_404(state: State, raw_domain: str) -> Dossier:
     dossier = state.dossiers.get(_domain_or_422(raw_domain))
     if dossier is None:
@@ -206,7 +198,6 @@ async def get_dossier(request: Request, raw_domain: str) -> Response:
     if dossier is None:
         raise not_found("no dossier for this domain")
     if as_of is None:
-        _keep_served_spend(state, [dossier])
         return JsonResponse(_detail(dossier))
     build = timeline.snapshot_build(dossier.builds, as_of[1])
     if build is None:
@@ -289,7 +280,6 @@ async def list_dossiers(request: Request) -> Response:
 
     listed = sorted((d for d in state.dossiers.values() if matches(d)), key=lambda d: d.domain)
     page = listed[offset:offset + limit]
-    _keep_served_spend(state, page)
     items = [{**_summary(d), "legal_name": _legal_name(d),
               "researched_at": format_rfc3339(d.researched_at), "spent_units": d.spent_units}
              for d in page]

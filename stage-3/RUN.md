@@ -68,14 +68,17 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 - **In-memory state, journalled to SQLite** (`dossier/journal.py`). Reads are served from
   memory. One process with one event loop makes every mutation between two `await`s
   atomic, which gives the one-at-a-time semantics of spec §11 without locks. Every write
-  is also committed to a SQLite file (stdlib `sqlite3`, WAL, `synchronous=FULL`) in one
-  transaction before the request is answered, so whatever was answered survives an abrupt
-  stop (stage 3, Restarts): users, tokens, stored idempotent responses, each dossier (its
-  stage-3 export shape, plus a running build's start and the spend a read already showed),
-  the feed and its counters, and the clock once set. Reset and import rewrite it in one
-  transaction. On start the file is loaded; a build that was running at the stop is closed
-  as a failed build at its own time with its spend (ruling G-09); the clock reads what it
-  read before (import never sets it). `DOSSIER_DATA_DIR` names the directory (the image
+  is also committed to a SQLite file (stdlib `sqlite3`, WAL, `synchronous=NORMAL`, which
+  survives a killed process) in one transaction before the request is answered, so
+  whatever was answered survives an abrupt stop (stage 3, Restarts): users, tokens, stored
+  idempotent responses, each dossier (its stage-3 export shape; each completed build is its
+  own row, written once; a running build's start and its spend, saved at each charge), the
+  feed and its counters, and the clock once set. Reset and import rewrite it in one
+  transaction. A failed commit stops the process, so the restart serves what the disk
+  holds. On start the file is loaded; a build that was running at the stop is logged as a
+  failed build at its own time with its spend, and the dossier keeps its outcome (a ready
+  dossier stays ready; ruling G-09); the clock reads what it read before (import never
+  sets it). `DOSSIER_DATA_DIR` names the directory (the image
   sets `/app/data`); unset, nothing is written (the in-process tests).
 - **scrypt** (stdlib `hashlib`) for passwords: no native build dependency, sized at
   n=2^14, r=8 (16 MiB, tens of ms per hash).
@@ -218,11 +221,18 @@ Candidates come only from a page's browser text (ruling B-03). The preferred rea
 kernel browser session (ruling B-10; `research/kernel.py`), 1 unit a page: WebRouter's
 `open_browser("kernel")`, then `goto` and `read(format="text")` per page, sessions released
 when idle 20 s. At most 4 sessions are open across the service, each loading one page at a
-time. A read goes to a Nimble render instead when kernel is not configured, an open is
-refused (the pool rests 30 s, or 1.1 s after a 429 "too many sessions"), a session is gone
+time. Kernel is used for every page whenever it can serve it (ruling R3-1). A read goes to
+a Nimble render instead when kernel is not configured, an open is refused with no session
+open (the pool rests 30 s, or 1.1 s after a 429 "too many sessions"), a session is gone
 (the read tries past every stale session to a fresh one first), the session's text does not
-look like a page's (empty, or one long line with no line breaks), or 16 reads already wait
-for a session (a burst of builds overflows to render rather than queue past the 10 s bound).
+look like a page's (empty, one long line with no line breaks, header lines merged or not
+ended by a blank line), no session frees up within 2 s, or 16 reads already wait (a burst
+of builds overflows to render rather than queue past the 10 s bound). A kernel read's unit
+is reserved before it waits for a session, so cheaper-planned reads keep their budget, and
+is charged once a page was served (even if reading its text then fails). A page answered
+with an error status is no page: no text, no version, no charge. Every exit of a read,
+cancellation included, gives its session back or retires it, and a build that runs out of
+time or budget never retires a healthy session.
 The Nimble render costs 3 units a URL, asked for as markdown (Nimble serves markdown or HTML, no plain text). The
 text a browser shows is the markdown without link targets, images, emphasis and heading
 marks and escapes (`pages.visible_text`, bounded patterns, linear on any input). A sentence
@@ -232,8 +242,9 @@ sentences that carry live markdown are dropped. Pages are read off the event loo
 discovery and the reading order only. Reads go, while the budget lasts: pages the research
 cites, pages the last ready build's candidates came from (on a refresh, when this build
 finds them; ruling B-06), pages whose snippet already shows field evidence, pages on the
-company's own host, the other pages that name the company, then at most three that do not
-(ruling B-07).
+company's own host, the other pages that name the company, pages earlier builds read that
+never gave a candidate (G-10: always due, never blind reads, but after the likelier
+pages), then at most three that do not name the company (ruling B-07).
 
 The budget is held for what must come first: the research's 25 units are reserved at the
 start and kept through its retries; until it answers, 18 units (six renders) stay free for

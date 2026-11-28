@@ -38,6 +38,9 @@ async def _run(state: State, dossier: Dossier, run: RunningBuild, engine: Resear
         if units < 0:  # a cost once recorded is never refunded (spent_units never falls)
             raise ValueError("spend must not be negative")
         run.spent += units
+        if state.journal is not None and dossier.build is run:
+            state.journal.save_spend(dossier)  # on disk as charged (G-09); a replaced
+                                               # state has no journal and writes nothing
 
     job = BuildJob(domain=dossier.domain, previous=dict(dossier.fields), record_spend=record_spend,
                    known_pages=_known_pages(dossier))

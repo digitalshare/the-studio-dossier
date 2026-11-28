@@ -139,11 +139,16 @@ def looks_like_page_text(text: str) -> bool:
     page's blocks are separate lines; a long text with no line break at all is a reader
     that lost them), and its header lines intact. A header label that is not at the start
     of its line, or a line holding two of them, means header lines were merged, and the
-    page's kind and dates would be misread."""
+    page's kind and dates would be misread; so does a header with no blank line ending it
+    (the reader lost the line between header and prose, and every line would count as
+    header)."""
     stripped = text.strip()
     if not stripped or ("\n" not in stripped and len(stripped) > 300):
         return False
-    for line in header_block(stripped):
+    block = header_block(stripped)
+    if block and len(block) == len(stripped.splitlines()):
+        return False
+    for line in block:
         labels = list(_HEADER_LABEL.finditer(line))
         if len(labels) > 1 or (labels and labels[0].start() != 0):
             return False

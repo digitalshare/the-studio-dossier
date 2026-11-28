@@ -91,7 +91,7 @@ def test_everything_answered_survives_a_restart(data_dir):
     asyncio.run(body())
 
 
-def test_a_build_cut_off_by_the_stop_counts_as_failed(data_dir):
+def test_a_build_cut_off_by_the_stop_is_logged_without_changing_the_outcome(data_dir):
     async def body():
         a = Service()
         await a.http.post("/_test/reset", json=FIXTURE)
@@ -104,14 +104,13 @@ def test_a_build_cut_off_by_the_stop_counts_as_failed(data_dir):
         a.engine.gate.clear()  # the next build never finishes
         r = await a.http.post(f"/dossiers/{ACME}/refresh", headers={**h, "Idempotency-Key": "r"})
         assert r.status_code == 202
-        await asyncio.sleep(0)
-        served = (await a.http.get(f"/dossiers/{ACME}", headers=h)).json()
-        assert served["state"] == "building" and served["spent_units"] == 6
+        await asyncio.sleep(0.05)  # the build charges 3 units; no read shows them
 
         b = Service()
         g = (await b.http.get(f"/dossiers/{ACME}", headers=h)).json()
-        assert g["state"] == "failed" and g["fields"]["ceo"]["value"] == "Dana Ruiz"
-        assert g["spent_units"] == 6  # never below a figure already served
+        # logged as a failed build for its time and spend; the outcome stays ready (G-09)
+        assert g["state"] == "ready" and g["fields"]["ceo"]["value"] == "Dana Ruiz"
+        assert g["spent_units"] == 6  # every charge is on disk as made
         h_ = (await b.http.get(f"/dossiers/{ACME}/history", headers=h)).json()["fields"]["ceo"]
         assert [e["type"] for e in h_] == ["initial"]  # no partial history
         replay = await b.http.post(f"/dossiers/{ACME}/refresh", headers={**h, "Idempotency-Key": "r"})
