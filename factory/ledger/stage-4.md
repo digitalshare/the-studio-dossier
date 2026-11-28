@@ -130,7 +130,7 @@ Each entry is `id [mark] requirement ‖ proof`. H-nn are proposed rulings (belo
 
 ## CARRY-OVER
 
-Confirmed unless listed: all rulings and entries as amended for stage 3 (D-02, D-03, D-05, D-07, D-08, D-10, R3-1, C-01, C-02, G-01..G-13, A-/R- items). Proposed changes for stage-4/:
+Confirmed unless listed: all rulings and entries as amended for stage 3 (D-02, D-03, D-05, D-07, D-08, D-10, R3-1, C-01, C-02, G-01..G-13, A-/R- items). Changes for stage-4/ (confirmed by C-04):
 
 | item | change |
 |---|---|
@@ -147,7 +147,7 @@ Confirmed unless listed: all rulings and entries as amended for stage 3 (D-02, D
 | Stage-3 acceptance notes | S3-KQ (R3-2), X1–X4 and N5, with N1–N4, are in the first stage-4 work item as the producer lists it; their texts are below. "200 builds at 0.95 s exceed 10 s" is listed there too. |
 | Gaps that remain | S3-UPG (stage-2 export has no build history) and S2-116. A stage-3 export is complete, so stage 4 adds no upgrade gap. |
 
-## PROPOSED RULINGS
+## RULINGS (H-01..H-15: confirmed, see C-04 at the end)
 
 - H-01 Header validity. A domain value is valid when, normalised as §4, it is a valid host name. A Canonical is valid when it is an absolute http or https URL whose host is valid; "not the page's own URL" is exact string inequality. Invalid values count as absent. Duplicate lines: the first of a name counts, valid or not (B-11).
 - H-02 Default kind. `own` needs registrant = company domain in every case. A page with no Kind line is `own` only when its URL host AND its registrant are the company domain; otherwise `aggregator`. A page with another host, Kind own and Registrant = company domain is `own` (it states own and the registrant matches), though it is also a lookalike by the definition, with origin the company domain either way.
@@ -175,3 +175,8 @@ Confirmed unless listed: all rulings and entries as amended for stage 3 (D-02, D
   - Supervisor's notes. It bears on S4-098 (statuses compared, not only times), S4-066 and S4-068 (batches run many builds at once, up to 50) and N1. A test at 12 builds does not show the result at 50.
 - X1–X4 (the editor's stage-3 design notes, design-notes-stage3.md; none blocking): X1 the evidence screen of a failed first build says no source supports or names a value, although no source was reached; X2 the contested executives card does not mark which title is contested; X3 inconsistent wording, "Not found yet" against "Not found in the sources read"; X4 no gap under the Executives row.
 - N5 (stage 2, minor, open): /login with a revoked token still shows "Signed in as" until the next request reveals the 401.
+
+## PRODUCER DECISIONS (binding)
+
+- C-04 (producer). H-01 through H-15 are CONFIRMED as proposed, and so is the carry-over table. Points the producer stressed for the build: valid header values, an absolute http(s) Canonical, an exact-string self test, the first line wins (H-01); default kind own needs URL host AND registrant (H-02); originals only for candidate pages and their chains, reused within the build, read the cheapest way (a plain Nimble extract at 1 unit), their unit reserved early, errors retried, and only an answered "no page" means unserved (H-03); an original read only for origin makes no candidate, version or citation (H-04); multi-member corroborated_since is the latest, in build order, of the current members' first qualifying builds (H-05); a removed investor never counts as a correction (H-06); budget_units only as a JSON integer literal, wrong-typed domains or entries 400 with type checks first, replay identity type-strict on all three write paths (H-07); a call that doesn't fit the batch budget is not sent, a cheaper one may be (H-08); research only if its cited pages can then be afforded, at least 6 reads at the real route price (H-09); every build of a batch gets its domain search and some reads before any buys research, and a build with no budget for any call ends failed (H-10); batch state from its own builds (H-11); at startup every running build ends failed at once, the dossier shows failed with fields unchanged, and the build is logged with time and units (H-12, replacing C-02 for stage 4); each call's units saved durably BEFORE sending, settled on the answer, settled plus outstanding counted at restart, outstanding counting against both budgets (H-13); imported kinds kept and imported origins = URL hosts (H-14); the stage-4 export marked explicitly in state (H-15). Economy: originals cost 1 each only where a candidate page names another URL as Canonical; the investor phrases go into snippet signals and queries.
+  - A later-delivered, narrower message confirmed H-02, H-07, H-09, H-12 and H-13 and said the rest would follow. It appears to have crossed with the complete decision, which covers all fifteen.
