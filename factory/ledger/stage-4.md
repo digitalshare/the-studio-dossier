@@ -1,0 +1,170 @@
+# Stage 4 requirement ledger — independent sources, batches and provider failure
+
+Source: stage-4.md (full text). Stages 1–3 continue except where "Carry-over" says they change. §n means stage-1.md.
+Coverage is against `test/stage_4/test_sample.py` and the helpers it calls only: **C** covered, **P** partly, **U** uncovered. Earlier suites are covered in the earlier ledgers.
+Each entry is `id [mark] requirement ‖ proof`. H-nn are proposed rulings (below).
+
+## Probe notation
+- As before (RESET, BUILD, REFRESH, CLOCK, KILL, MRESET, FAULT, LOG, EPOCH). `CP4{e0: pages | e1: pages}` = a scratch corpus company with the stated pages (kind, lineage, published_at, true_from, prose, research entries). `BATCH(ds, n)` = POST /batches, then poll until `done`.
+
+## Invariant
+- S4-001 [P] Spending never exceeds a budget set by the spec or the caller: 80 units a build and `budget_units` a batch, counting what providers bill, under concurrency, retries, fallbacks and restarts. ‖ per BATCH and per build: LOG sum ≤ limit; also with weather, delays, drops, KILL. Shipped: one tight batch.
+
+## Lineage header lines
+- S4-002 [U] `Registrant`, `Canonical` and `First-Published-By` are read only from header lines of text a provider served (never prose, Facts, snippets or metadata); first line of a name wins. ‖ CP4 each in prose → ignored.
+- S4-003 [U] Domains in these lines are normalised as §4 (trim, lowercase, one trailing dot, one leading www.). ‖ "WWW.Wire.TEST." → wire.test.
+- S4-004 [U] The host of a Canonical URL is normalised the same way (port and userinfo not part of it). ‖ https://WWW.Wire.test:443/a → wire.test.
+- S4-005 [U] A page with no valid Registrant line has its own URL's normalised host as registrant. ‖ missing; "not a domain"; a URL; empty → host.
+- S4-006 [U] Invalid Canonical or First-Published-By values are ignored (H-01). ‖ CP4 each.
+
+## Own pages and lookalikes
+- S4-007 [U] A page counts as kind `own` for a company only when its registrant equals the company's domain. ‖ CP4 own page, Registrant other → aggregator.
+- S4-008 [U] Every other page stating `Kind: own` is `aggregator` for selection, and its candidates report "aggregator". ‖ lookalike newer than the real own page loses.
+- S4-009 [U] The same applies to the default kind: a page without a Kind line on the company's host with another registrant is not `own` (H-02). `filing` and `news` are unaffected. ‖ CP4.
+- S4-010 [U] A lookalike is a page that STATES `Kind: own` and whose registrant differs from its own URL's normalised host. With no valid Registrant line it is never one. ‖ CP4.
+
+## Origins
+- S4-011 [U] Every page has one origin; rule 1: a (valid) First-Published-By domain, whatever else the page says (lookalikes included). ‖ CP4 FPB + Canonical + lookalike → FPB.
+- S4-012 [U] Rule 2: when Canonical is not the page's own URL (exact string, H-01), the origin is that of the original, by the same rules (its FPB, its Canonical, its lookalike status, its registrant). ‖ CP4 originals of each kind.
+- S4-013 [U] A self-referring Canonical is ignored. ‖ → registrant.
+- S4-014 [U] From the sought page at most three Canonical URLs are followed in a row; where a fourth would be, that URL's host stands for the original's origin. The count is per sought page (a middle page may resolve further when it is the one sought). ‖ CP4 chain of 3, 4 and 5; both the head and a middle page as candidates.
+- S4-015 [U] Cycles end by the same limit, with no loop or error. ‖ A↔B.
+- S4-016 [U] Where no provider serves a page at a Canonical URL, that URL's host is used. ‖ CP4 canonical to a missing page.
+- S4-017 [U] A build obtains from a provider each original that rule 2 needs, searchable or not, within its budget and the 10 s bound; it does not conclude "unserved" from an error, a refusal or an unaffordable call (H-03). ‖ hidden originals in LOG; FAULT(nimble, extract, error) then.
+- S4-018 [U] An original obtained only for its origin is not evidence: it makes no candidate and no page version (H-04). ‖ original with its own claims → absent from candidates unless searchable or cited.
+- S4-019 [U] Rule 3: a lookalike without FPB or Canonical-derived origin has the COMPANY's domain as origin (so it never corroborates the company's own pages). ‖ own + lookalike same value → origins [domain], corroborated false.
+- S4-020 [U] Rule 4: otherwise the registrant. Pages with one origin are one source whatever their URLs, providers or kinds. ‖ three pages, one registrant → one origin.
+- S4-021 [P] Every candidate carries `origin`. ‖ shipped compares origins of first builds with the corpus.
+
+## Origins on fields
+- S4-022 [P] Each field has `origins`: distinct origins of the candidates with the selected value, ascending by code point; [] when unknown. ‖ shipped structure check.
+- S4-023 [P] `corroborated` is true exactly when `origins` has two or more entries. ‖ same.
+- S4-024 [U] A single-value field's standing origins are the origins of every candidate with that value gathered by any ready build from the one that made it selected (its latest history entry) on, in build order, whether or not later builds gather it. ‖ CP4: origin A in e0, only origin B in e1 → corroborated false, corroborated_since set.
+- S4-025 [P] `corroborated_since` is the time of the earliest ready build after which there are two or more standing origins, else null. ‖ shipped only checks the key and format.
+- S4-026 [U] It survives later builds with fewer current origins; it never moves while the value stays selected. ‖ as S4-024, third build.
+- S4-027 [U] A new selected value starts with no standing origins, also when an old value returns (A, B, A); candidates of that value gathered before it became selected don't count. ‖ CP4.
+- S4-028 [U] Failed builds add nothing; builds with equal times are told apart by build order. ‖ equal clock.
+- S4-029 [U] Imported candidates count as gathered at the imported researched_at; the builds of a stage-3 export count at their own times. ‖ IMP then GET.
+- S4-030 [U] executives and investors: `origins` are the distinct origins of the candidates of all members, sorted; [] when unknown. ‖ CP4.
+- S4-031 [U] `corroborated` is true only when EVERY member's candidates have two or more distinct origins; false when unknown. ‖ one member 2, one 1 → false.
+- S4-032 [U] A member's standing origins start with the build after which it last became a member; candidates gathered before don't count; leaving and rejoining starts again. A member that stays while others change keeps its own. ‖ CP4.
+- S4-033 [U] Their `corroborated_since` is the time of the earliest ready build by which every current member has had two or more standing origins (the latest, in build order, of the members' first such builds), else null (H-05). ‖ member joins; member leaves.
+- S4-034 [U] All three keys are in as_of responses too, computed with no later build. ‖ as_of before and after corroboration.
+
+## Investors
+- S4-035 [P] An eighth field `investors` follows `executives` in every response that lists a dossier's fields (GET, as_of, /values, history). ‖ key order.
+- S4-036 [U] Research still asks for the six fields; a research claim is never an investors candidate (its cited page's text may give candidates). ‖ LOG; CP4.
+- S4-037 [U] Statement phrases: investor, investors, led by, backed by, participated; A.2 rules 1–4 apply (one sentence, names the company, has a phrase, no negating phrase). ‖ vectors per rule.
+- S4-038 [U] The company's name and the statement phrases are removed first and separate words; names come from maximal runs of capitalised words joined by single spaces. ‖ "Investors Northwind Ventures …" → Northwind Ventures.
+- S4-039 [U] A run of ≥ 2 words ending Ventures, Capital, Partners, Fund, Investments, Holdings or Equity is an investor name; a one-word or other-ending run is not. ‖ vectors; "The Northwind Fund" → whole run.
+- S4-040 [U] In an excerpt with an A.4 amount, the run starting directly after "led by " or "backed by " (one space) is a name whatever its length and ending; without an amount it is not. ‖ the two spec sentences; two spaces; "led by the …".
+- S4-041 [U] An excerpt supports EVERY investor name it contains (no one-value rule); names are as written; one candidate per (page, name). ‖ two names in a sentence; same name in two sentences of a page.
+- S4-042 [U] A candidate's value is one name; it carries all candidate members including origin. ‖ shape.
+- S4-043 [U] A name is a member when some candidate with it has kind own or filing (kind after S4-007..009), or its candidates have two or more distinct origins. ‖ one news page → not; two pages one origin → not; two origins → yes; lookalike "own" alone → not.
+- S4-044 [P] The value is the members' names sorted by code point, or null. ‖ shipped one value.
+- S4-045 [U] investors is `known` exactly when it has a member, else `unknown` even with candidates; then candidates are listed, citations [] , origins [], corroborated false, true_from, learned_at, corroborated_since null. ‖ CP4 single news mention.
+- S4-046 [U] `selected` is true on every candidate whose name is a member and false on others. ‖ CP4.
+- S4-047 [U] `candidates` lists every candidate in the stage-2 rank order (not grouped). ‖ re-sort.
+- S4-048 [P] `citations`: per member in value order, every candidate with that name in rank order. ‖ shipped only "not invented".
+- S4-049 [U] A member's true_from is the EARLIEST non-null true_from of its candidates (null if all null); the field's is the latest of the members', null when value null or any member's is null. ‖ CP4.
+- S4-050 [U] The field learned_at is the time of the build that made the array the selected value; a candidate's learned_at is by (name, URL, provider). ‖ stage-3 probes.
+- S4-051 [U] /values decides membership from the candidates at true_at (kinds and origins of those versions) and gives value, true_from, citations by these rules; null/[] without members. ‖ date before the second origin holds.
+- S4-052 [U] History/feed typing: a name new to the value counts as correction when its true_from and the EARLIER value's true_from are non-null and its is on or before it; the entry is correction only when every name in exactly one of the two values counts. A removed name never counts (H-06). ‖ table: add earlier, add later, remove, null→value, value→null.
+- S4-053 [U] A history/feed entry appears only when the array changes; first-value rules as stage 3; one build's feed entries number investors last. ‖ build changing several fields.
+- S4-054 [U] Screens give investors no stage-2 test id; /contested's "no field is contested" means the six; all stage-2/3 screens keep working. ‖ DOM scan.
+
+## Batches
+- S4-055 [P] POST /batches needs a bearer token (401) and an Idempotency-Key (400 missing, 422 > 255). ‖ shipped: missing key.
+- S4-056 [U] It is the third idempotent write path under §7: replay → 200 with the original body, no new build or batch; same key, different body → 409; only success claims the key. "Same body" compares domains and budget_units as JSON, type-strictly: true is not 1, "1" is not 1 (H-07). ‖ replay; replay with true after 1 → 409.
+- S4-057 [U] domains missing, empty or > 50 entries → 422; exactly 50 accepted. ‖ 0, 50, 51 (shipped: empty).
+- S4-058 [U] An entry invalid after normalisation → 422; two entries equal after normalisation → 422 ("A.test", "www.a.test."). ‖ each.
+- S4-059 [U] budget_units missing, non-integer of ANY JSON type (string, true, 1.5, null, list), < 1 or > 100000 → 422, even where §5 would say 400; 1 and 100000 accepted. ‖ each (H-07 for 1.0).
+- S4-060 [U] domains not an array, or a non-string entry, is 400 per §5 (H-07). A non-object or unparseable body is 400. ‖ each.
+- S4-061 [U] A refused request creates no batch or dossier and makes no provider call. ‖ one bad entry among good ones.
+- S4-062 [P] 202 body: batch_id, state, budget_units, spent_units, dossiers [{domain, state}] with normalised domains in the order given. ‖ shipped.
+- S4-063 [U] A domain without a dossier gets one and the batch runs its first build; one with a dossier is not researched, whatever its state, and costs the batch nothing. ‖ mix; LOG.
+- S4-064 [P] spent_units is the total cost of the batch's builds' calls and never exceeds budget_units; each build also stays ≤ 80; each build's cost also counts in its dossier. ‖ shipped one budget; also 1, 25, 26, 5000.
+- S4-065 [U] The budget is shared atomically: concurrent builds can never together reserve beyond it (in-flight calls included). ‖ 50 domains, budget 100, 1 s delay.
+- S4-066 [U] When a further call would exceed the budget the batch does not make it (H-08); remaining builds complete with the pages and claims obtained, each field known exactly when those support a value (H-09). ‖ tight budgets; compare fields with served texts in LOG.
+- S4-067 [U] A batch build that obtained nothing (no call succeeded) ends failed (§8) (H-10). ‖ budget 1 with 3 domains.
+- S4-068 [U] Batch builds are ordinary builds: time = the batch request's, one per dossier (a refresh meanwhile starts none), history/feed rules, the 10 s bound each in the fast regime, also 50 at once. ‖ refresh during batch; 50-domain batch timed, statuses compared.
+- S4-069 [U] A concurrent POST /dossiers or second batch for the same new domain never starts two builds. ‖ parallel requests.
+- S4-070 [P] GET /batches/{id} returns the same shape with current dossier states and spend. ‖ shipped.
+- S4-071 [U] `state` is running while any of the batch's OWN builds runs, then done; a batch that started none is done at once (H-11). ‖ all-existing batch.
+- S4-072 [P] Unknown batch, or another user's → 404 not_found; no token → 401. ‖ shipped: other user.
+- S4-073 [U] spent_units never decreases and is final when done; later refreshes of its dossiers don't change it. ‖ refresh after done.
+
+## Provider failure
+- S4-074 [U] After a 5xx or 429 the build continues; it may repeat the request there or elsewhere. ‖ weather and faults.
+- S4-075 [P] With every call to one or more other providers failing and nimble answering, the build ends ready with every field known that evidence reachable through answering providers supports. ‖ shipped: each optional provider alone; also all three together; kernel session faults.
+- S4-076 [P] With every research run failing, ready with every field that search and extract can reach. ‖ shipped nimble research error; also research 429 forever, accepted-then-failed run.
+- S4-077 [U] With every call to every provider failing, the build ends failed, within 10 s when answers come within 1 s, and within 300 s always. ‖ FAULT all error; error + 0.9 s delay.
+- S4-078 [U] A failed build leaves fields, history, feed and researched_at as they were. ‖ refresh under total failure.
+- S4-079 [U] A refused call costs nothing, in the dossier and the batch. ‖ spent_units 0 after total error failure.
+- S4-080 [U] A batch under provider failure behaves the same per build and still ends done. ‖ FAULT + BATCH.
+
+## Restarts
+- S4-081 [U] Batches survive a restart like other state (id, owner, budget, spend, domains, replay). ‖ KILL after done; compare.
+- S4-082 [U] With builds running at the kill, everything else is answered as before. ‖ KILL mid-batch; compare all other reads.
+- S4-083 [U] Each build running at the kill ends ready or failed within 10 s of the first 200 from /health after restart (calls then answering within 1 s); none stays building. ‖ poll from first health (H-12).
+- S4-084 [U] If it ends failed it leaves the fields as they were. ‖ ready dossier, KILL during refresh.
+- S4-085 [U] It is one build across the restart: calls before and after together ≤ 80 units; a batch's builds together ≤ budget_units. ‖ KILL with high spend; sum LOG.
+- S4-086 [U] EVERY unit a provider billed, before and after, is in the dossier's spent_units and, for a batch build, the batch's, including calls in flight at the kill that were billed; unbilled in-flight calls may be counted too (H-13). ‖ delay fault on every method, KILL mid-call: LOG sum ≤ spent_units.
+- S4-087 [U] The batch of interrupted builds ends done after the restart, and its replay still answers. ‖ KILL mid-batch.
+- S4-088 [U] After the restart a refresh of each such dossier starts a new build as usual. ‖ REFRESH → new calls.
+
+## Upgrades
+- S4-089 [U] Import accepts the same team's stage-1, stage-2 and stage-3 exports and its own. ‖ IMP1..3 from the frozen images.
+- S4-090 [U] Dossiers, candidates, history, feed (same seq) and completed idempotent responses survive (replays return stored bodies unchanged), with tokens and accounts. ‖ compare.
+- S4-091 [U] From a stage-3 export the builds are kept: as_of and /values answer as stage 3 did, plus the investors field and the new keys. ‖ grid before (stage 3) and after.
+- S4-092 [U] Imported candidates with no recorded origin take their URL's normalised host, lookalikes included; their kind stays as recorded (H-14). ‖ IMP3.
+- S4-093 [U] origins, corroborated and corroborated_since of imported state follow from those origins and S4-029. ‖ two hosts with one value → corroborated.
+- S4-094 [U] From earlier exports investors is unknown with no candidates, in the current state and every kept build, with no history entry; the first ready build with a value adds change (from null), or initial when it is the dossier's first ready build. ‖ IMP3 then REFRESH; both cases.
+- S4-095 [U] The stage-4 export is complete (candidate origins, batches with owner, budget, spend and domains, investor history) and round-trips: every read answers the same, including as_of, /values and GET /batches. ‖ export, import, compare, twice (H-15).
+- S4-096 [U] Invalid stage-4 state → 422, nothing changes, never 5xx; format_version stays 1; import calls no provider and leaves the clock alone. ‖ damaged-export fuzz.
+- S4-097 [U] Import or reset during a batch cancels its builds, which change nothing afterwards (spend included). ‖ reset mid-batch.
+
+## Limits and delivery
+- S4-098 [U] Earlier limits hold with the new work: requests ≤ 5 s with 50 in flight, builds ≤ 10 s in the fast regime (originals included), reset/import ≤ 10 s, start ≤ 60 s. ‖ loads of 50, statuses compared.
+- S4-099 [U] stage-4/ has its own Dockerfile, RUN.md, complete source, no .git or state; stages 1–3 unchanged. ‖ isolated build; git diff.
+
+## CARRY-OVER
+
+Confirmed unless listed: all rulings and entries as amended for stage 3 (D-02, D-03, D-05, D-07, D-08, D-10, R3-1, C-01, C-02, G-01..G-13, A-/R- items). Proposed changes for stage-4/:
+
+| item | change |
+|---|---|
+| **C-02 and G-09 (and the G-09 clarification)** | **Replaced for stage 4 by H-12 and H-13.** An interrupted build ends `failed`, and the dossier shows it. |
+| S2-003, B-12 (default kind) | Now also requires registrant = company domain (S4-009). |
+| S2-035, S2-044 (status) | investors is known exactly when it has a member (S4-045). |
+| S2-031, S2-043 | For investors: S4-046, S4-048. |
+| S2-024 (evidence) | Unchanged. Originals fetched only for origin are not evidence (H-04). |
+| B-03, B-04, B-05 | Unchanged: only browser text makes candidates. H-09 keeps a batch from buying claims it cannot read. |
+| B-19 (finish on budget) | Also for the batch budget. |
+| G-12 (/values) | Unchanged: exactly value, true_from, citations per field; "the keys this stage adds" is the investors entry there. |
+| G-10, H1 order | Unchanged. |
+| C-03 (N1..N4) | In the first stage-4 work item: N1 slow-kernel timeout must not lose a higher-priority page's budget; N2 no new open for 1.1 s after a 429; N3 failed BEGIN exits 70; N4 render for kernel statuses other than 404 and 410. |
+| Stage-3 acceptance notes | The producer also lists S3-KQ (12 at once on kernel can miss a field through render overflow and the 80 cap; R3-2), X1–X4, N5 and "200 builds at 0.95 s exceed 10 s" for the first stage-4 item. **The texts of R3-2, X1–X4 and N5 have not reached this seat**, so they are not judged here. |
+| Gaps that remain | S3-UPG (stage-2 export has no build history) and S2-116. A stage-3 export is complete, so stage 4 adds no upgrade gap. |
+
+## PROPOSED RULINGS
+
+- H-01 Header validity. A domain value is valid when, normalised as §4, it is a valid host name. A Canonical is valid when it is an absolute http or https URL whose host is valid; "not the page's own URL" is exact string inequality. Invalid values count as absent. Duplicate lines: the first of a name counts, valid or not (B-11).
+- H-02 Default kind. `own` needs registrant = company domain in every case. A page with no Kind line is `own` only when its URL host AND its registrant are the company domain; otherwise `aggregator`. A page with another host, Kind own and Registrant = company domain is `own` (it states own and the registrant matches), though it is also a lookalike by the definition, with origin the company domain either way.
+- H-03 Obtaining originals. Only for pages that hold candidates, and their chains (no other page's origin is observable). An original already obtained in THIS build is reused; earlier builds' texts are not. Otherwise the cheapest read that serves the header: a plain Nimble extract (1 unit), since an original needs no browser text. Reserve its unit as soon as the need is seen, ahead of further ordinary reads. On an error, retry or use another provider. Only an answered "no page" means unserved. If budget or time still prevents the read, use the URL's host and log it: a known risk, since it can count one source twice.
+- H-04 An original fetched only for origin makes no candidate, version or citation.
+- H-05 corroborated_since for multi-member fields = the latest, in build order, of the current members' first qualifying builds. Why: "the earliest build after which every member has had two or more". A removal can therefore move it earlier, to when the remaining members qualified.
+- H-06 A name only in the earlier value never counts as a correction (the definition covers only new names), so any removal makes `change`.
+- H-07 Batch input types. budget_units is an integer only as a JSON integer literal (1.0 and 1e2 are 422). domains of the wrong type, or non-string entries, are 400 (§5); when domains has the wrong type AND budget_units is bad, 400 first (type checks precede values, A-13). Idempotency identity compares JSON types strictly, also for the two older write paths. Note: in Python True == 1.
+- H-08 "The budget would be exceeded by a further call": a call whose price exceeds what remains (after reservations) is not sent; a cheaper call that still fits may be. Collecting an already-paid research run (free) is allowed.
+- H-09 Claims under a tight budget. B-04 stays (a claim makes a candidate only through its cited page's browser text). So that "known exactly when the obtained pages and claims support a value" holds on either reading, a build submits research only when, after the 25 units, it can still afford to read the pages research cites (reserve at least 6 reads at the route's real price). Otherwise it skips research and spends on search and reads. Cited pages are read first. Residual risk: provider errors can still leave a claim's page unread.
+- H-10 A batch build left with no budget for any call ends failed (§8, none of its calls succeeded). The batch should therefore split its budget so that every build can make its domain search and some reads before any build buys research.
+- H-11 Batch state comes from its own builds. dossiers[].state is each dossier's current state, even when another client's refresh makes it building after the batch is done.
+- H-12 (replaces C-02/G-09 for stage 4) At startup every build that was running is ended `failed` at once: the dossier's state is failed, and fields, researched_at, history, feed and versions are as they were. The build is logged with its own time and units. Why: stage 4 allows exactly "may end failed … leaves the fields as they were (§8)", and showing `ready` would claim the interrupted build ended ready although nothing of it was published. It needs no calls after the restart, so S4-083 and the "one build" limits hold at once. Resuming is allowed by the spec but not asked for.
+- H-13 Billed units across a kill. A call's units are saved durably BEFORE it is sent (as outstanding), and settled on the answer (charged, or released if refused or answered free). While running, spent_units shows settled units only, so it never falls. At restart, settled plus outstanding are counted in the dossier and the batch. Outstanding units count against both budgets from the moment they are reserved. This replaces saving at the charge (1637b53..8e7eedf), which loses calls billed but unanswered at the kill. It covers kernel loads (counted before goto) and research submission.
+- H-14 Imported kinds are kept as exported: no export holds Registrant lines, so lookalikes cannot be recomputed. Imported origins are URL hosts, even for pages that had lineage lines.
+- H-15 The stage-4 export is told apart from stage-3's by an explicit member in `state`. A stage-3 shape never has origins or batches.
+
+## ECONOMY
+- Economy is scored on a stage-4 workload (units per correct field). New costs: originals (1 unit each, only where a candidate page names another URL as Canonical); investor discovery needs its phrases in snippet signals and queries (investor, investors, led by, backed by, participated); batches must share a budget well (H-09, H-10).
+- Floor: economy-floor-stage4.md (follows).
