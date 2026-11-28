@@ -1,0 +1,120 @@
+"""The kernel reader: pooled sessions at 1 unit a page, and the fallbacks to a Nimble render."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from dossier.research.kernel import MAX_SESSIONS
+from test_research import FULL, FakeRouter, _page, calls, run_engine
+
+
+class KernelRouter(FakeRouter):
+    """FakeRouter with kernel sessions. ``open_fails``: opens refused; ``die_on``: URLs whose
+    load kills the session; ``flat``: URLs whose kernel text loses its line breaks."""
+
+    def __init__(self, pages, claims=(), open_fails=False, die_on=(), flat=(), **kwargs):
+        super().__init__(pages, claims, **kwargs)
+        self.open_fails, self.die_on, self.flat = open_fails, set(die_on), set(flat)
+        self.opened = self.released = 0
+        self.live = 0
+        self.most_live = 0
+
+    async def open_browser(self, provider):
+        assert provider == "kernel"
+        self.calls.append(("open", provider))
+        if self.open_fails:
+            raise RuntimeError("the browser did not start")
+        self.opened += 1
+        router = self
+
+        class Handle:
+            dead = False
+
+            async def goto(self, url, timeout=None):
+                if self.dead or url in router.die_on:
+                    self.dead = True
+                    raise RuntimeError("Target page, context or browser has been closed")
+                router.live += 1
+                router.most_live = max(router.most_live, router.live)
+                self.url = url
+
+            async def read(self, format="text", timeout=None):
+                router.live -= 1
+                router.calls.append(("kernel", self.url))
+                for page in router.pages:
+                    if page["url"] == self.url:
+                        text = page["text"]
+                        return SimpleNamespace(content=" ".join(text.split()) * 20
+                                               if self.url in router.flat else text)
+                return SimpleNamespace(content="")
+
+            async def release(self):
+                router.released += 1
+        return Handle()
+
+
+@pytest.fixture
+def kernel_env(monkeypatch):
+    monkeypatch.setenv("KERNEL_BASE_URL", "http://kernel.test")
+
+
+def test_pages_are_read_through_kernel_at_one_unit(kernel_env):
+    router = KernelRouter(FULL)
+    result, spent = run_engine(router)
+    assert {u for _, u in calls(router, "kernel")} == {p["url"] for p in FULL}
+    assert calls(router, "render") == []
+    assert {c.provider for found in result.fields.values() for c in found} == {"kernel"}
+    assert spent == len(calls(router, "search")) + 25 + len(FULL)
+    assert router.opened <= MAX_SESSIONS
+
+
+def test_a_refused_open_falls_back_to_render(kernel_env):
+    router = KernelRouter(FULL, open_fails=True)
+    result, spent = run_engine(router)
+    assert {u for _, u in calls(router, "render")} == {p["url"] for p in FULL}
+    assert len(calls(router, "open")) == 1  # the pool rests after a refused open
+    assert {c.provider for found in result.fields.values() for c in found} == {"nimble"}
+    assert spent == len(calls(router, "search")) + 25 + 3 * len(FULL)
+
+
+def test_a_dead_session_is_replaced_and_flat_text_is_rendered(kernel_env):
+    dying, flat = FULL[0]["url"], FULL[1]["url"]
+    router = KernelRouter(FULL, die_on={dying}, flat={flat})
+    result, _ = run_engine(router)
+    assert ("render", dying) in router.calls  # failed in two sessions: rendered
+    assert ("render", flat) in router.calls  # text with its line breaks lost: rendered
+    assert router.released >= 2  # dead sessions are released, not reused
+    assert set(result.fields)  # the rendered text still made candidates
+
+
+def test_kernel_is_not_used_unless_configured(monkeypatch):
+    monkeypatch.delenv("KERNEL_BASE_URL", raising=False)
+    monkeypatch.delenv("KERNEL_API_KEY", raising=False)
+    router = KernelRouter(FULL)
+    run_engine(router)
+    assert calls(router, "open") == [] and len(calls(router, "render")) == len(FULL)
+
+
+def test_at_most_four_sessions_however_many_pages(kernel_env):
+    pages = [_page(f"https://acme-robotics.test/p{i}", "Acme Robotics was founded in 2014.")
+             for i in range(10)]
+    router = KernelRouter(pages)
+    run_engine(router)
+    assert router.opened <= MAX_SESSIONS and router.most_live <= MAX_SESSIONS
+
+
+def test_a_burst_beyond_the_queue_limit_overflows_to_render():
+    import asyncio
+    import math
+
+    from dossier.research.kernel import MAX_WAITING, KernelPool
+
+    async def body():
+        pool = KernelPool(router=None)
+        pool._open = MAX_SESSIONS  # every session busy  # noqa: SLF001
+        assert pool.expected_wait() < math.inf
+        loop = asyncio.get_running_loop()
+        pool._waiters.extend(loop.create_future() for _ in range(MAX_WAITING))  # noqa: SLF001
+        assert pool.expected_wait() == math.inf
+    asyncio.run(body())

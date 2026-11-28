@@ -1,4 +1,4 @@
-# Dossier — stage 2
+# Dossier — stage 3
 
 An HTTP service that researches companies by web domain and keeps a dossier of six fields,
 each with every candidate value its evidence supports and the one a fixed rule selects
@@ -41,6 +41,8 @@ Against the live providers, pass a real `NIMBLE_API_KEY` and leave `NIMBLE_BASE_
 | `NIMBLE_BASE_URL` | Nimble's live endpoint | Nimble endpoint (the mock's `/nimble` route in tests) |
 | `TAVILY_API_KEY` | — | Optional; enables Tavily as the domain-search fallback |
 | `TAVILY_BASE_URL` | Tavily's endpoint | Passed to WebRouter as `provider_config["tavily"]["api_base_url"]` |
+| `KERNEL_API_KEY` | — | Kernel credential. Kernel sessions are used only when this or `KERNEL_BASE_URL` is set |
+| `KERNEL_BASE_URL` | Kernel's endpoint | Passed to WebRouter as `provider_config["kernel"]["base_url"]` (the mock's `/kernel` route in tests) |
 
 Research strategy knobs (the defaults are the measured best; see "Research" below):
 
@@ -90,6 +92,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/research/evidence.py` | Supported excerpts gathered by a build, as candidates (one per page and value), and the default page kind |
 | `dossier/research/selection.py` | The selection rule (authority, recency, URL, provider, value) and known / contested / unknown |
 | `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries, timing rules |
+| `dossier/research/kernel.py` | The shared pool of kernel browser sessions (the 1-unit page reader) and when it overflows |
 | `dossier/research/engine.py` | The research strategy: which call to make next, cheapest first |
 | `dossier/snapshot.py` | Export/import of the whole state |
 | `dossier/store.py` | The in-memory `State` (users, tokens, dossiers, stored responses) and the `Store` that swaps it |
@@ -158,8 +161,16 @@ is at the top of `dossier/research/engine.py`):
 3. The pages the research cites, and the rest of what the searches returned; then, if
    budget remains, searches by the company's name and their pages.
 
-Candidates come only from a page's browser text (ruling B-03): Nimble's rendered extract,
-3 units a URL, asked for as markdown (Nimble serves markdown or HTML, no plain text). The
+Candidates come only from a page's browser text (ruling B-03). The preferred reader is a
+kernel browser session (ruling B-10; `research/kernel.py`), 1 unit a page: WebRouter's
+`open_browser("kernel")`, then `goto` and `read(format="text")` per page, sessions released
+when idle 20 s. At most 4 sessions are open across the service, each loading one page at a
+time. A read goes to a Nimble render instead when kernel is not configured, an open is
+refused (the pool rests 30 s, or 1.1 s after a 429 "too many sessions"), a session is gone
+(the read tries past every stale session to a fresh one first), the session's text does not
+look like a page's (empty, or one long line with no line breaks), or 16 reads already wait
+for a session (a burst of builds overflows to render rather than queue past the 10 s bound).
+The Nimble render costs 3 units a URL, asked for as markdown (Nimble serves markdown or HTML, no plain text). The
 text a browser shows is the markdown without link targets, images, emphasis and heading
 marks and escapes (`pages.visible_text`, bounded patterns, linear on any input). A sentence
 can make a candidate only if it is a whole Appendix A.1 sentence of both the served text
@@ -210,10 +221,11 @@ How support, cost and time are decided:
   when the run's output carries `trust` data, and nimble-python 1.6's `agents.run` has no
   parameter to request it. The service reads the pages a run cites either way; a live run
   whose citations carry no URL adds no evidence. The mock always returns trust data.
-- **Budget on the Nimble-only route.** Browser text costs 3 units a page, so a company with
-  more evidence pages than about 15 cannot all be read within 80 units; the build reads in
-  the order above and completes with what it has (ruling B-19). Kernel sessions (1 a page)
-  are not used yet.
+- **Budget when pages are rendered.** A Nimble render costs 3 units a page, so a company with
+  more evidence pages than about 15 cannot all be read within 80 units through render alone;
+  the build reads in the order above and completes with what it has (ruling B-19). With
+  kernel this binds only when kernel is unavailable or overflowing: under a burst of builds,
+  a build whose reads overflow to render can stop on budget where it would not alone.
 - **Import from stage 1 (S2-116).** A stage-1 export carries each field's value and its
   cited excerpts only, so an imported field gets one candidate per cited URL (unknown kind,
   no publication time); values the stage-1 build saw but did not cite are not recovered.

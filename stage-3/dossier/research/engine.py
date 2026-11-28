@@ -12,8 +12,8 @@ stopping once each field is supported:
 3. The pages the research claims cite, and the rest of what the searches returned.
 4. If budget remains: lite searches by the company's name, and their pages.
 
-Candidates come only from a page's browser text (ruling B-03): Nimble's rendered extract,
-3 units a URL. Search snippets serve discovery only. Reads go in this order while the
+Candidates come only from a page's browser text (ruling B-03): a kernel session's text,
+1 unit a page, or Nimble's rendered extract, 3 units a URL (gateway.read_page). Search snippets serve discovery only. Reads go in this order while the
 budget lasts (ruling B-19): pages the research cites, pages the last ready build's
 candidates came from (on a refresh, when this build's searches or research return them;
 ruling B-06), pages whose snippet shows field evidence, pages on the company's own host,
@@ -39,8 +39,9 @@ from urllib.parse import urlsplit
 
 from dossier.research import FIELD_NAMES, BuildJob, ResearchResult
 from dossier.research.evidence import Evidence, supported_sentences
-from dossier.research.gateway import (BUDGET_UNITS, PROVIDER_SLOTS, RENDER_COST, RESEARCH_COST,
+from dossier.research.gateway import (BUDGET_UNITS, PROVIDER_SLOTS, RESEARCH_COST,
                                       SEARCH_COST, CallFailed, Gateway, Hit)
+from dossier.research.kernel import KernelPool, kernel_configured
 from dossier.research.pages import page_sentences, snippet_sentences
 from dossier.research.support import STATEMENT_PHRASES, Company, supported_values
 
@@ -64,7 +65,7 @@ assert set(FIELD_QUERY_TERMS) == set(STATEMENT_PHRASES) == set(FIELD_KEYWORD)
 LITE = SEARCH_COST[("nimble", "lite")]
 # Units kept back for the pages the research cites until it answers (rulings B-07, B-19:
 # those pages are read first, and some are found no other way): six renders.
-CITED_RESERVE = 6 * RENDER_COST
+CITED_READS = 6
 _STATEMENT_ANY = re.compile(r"(?<![^\W_])(?:" + "|".join(
     re.escape(p) for phrases in STATEMENT_PHRASES.values() for p in phrases) + r")(?![^\W_])",
     re.IGNORECASE)
@@ -142,10 +143,10 @@ class _Build:
             await asyncio.gather(aimed, self._read_queue())
             await research
             await self._read_queue()
-            if self.settings.name_searches and self._room() >= len(FIELD_NAMES) + RENDER_COST:
+            if self.settings.name_searches and self._room() >= len(FIELD_NAMES) + self.gw.read_cost():
                 name = self.company.name.title()
                 await self._searches([self._aimed_query(name, f) for f in FIELD_NAMES],
-                                     keep=RENDER_COST)
+                                     keep=self.gw.read_cost())
             await self._read_queue(blind=True)
         finally:
             if not research.done():
@@ -245,15 +246,16 @@ class _Build:
     async def _read_queue(self, blind: bool = False) -> None:
         """Read the URLs due now, as many as the budget allows, in order (earlier ones
         reserve their units first)."""
-        room = self._room() - (0 if self.researched else CITED_RESERVE)
-        urls = self._to_read(blind)[:max(0, room) // RENDER_COST]
+        cost = self.gw.read_cost()
+        room = self._room() - (0 if self.researched else CITED_READS * cost)
+        urls = self._to_read(blind)[:max(0, room) // cost]
         self.blind_reads += sum(1 for u in urls if u not in self.cited and not self._signalled(u))
         self.read.update(urls)
         await asyncio.gather(*(self._read_one(url) for url in urls))
 
     async def _read_one(self, url: str) -> None:
         try:
-            text = await self.gw.extract(url, render=True)
+            text, provider = await self.gw.read_page(url)
         except CallFailed as exc:
             log.info("%s: %s", self.company.domain, exc)
             self.read.discard(url)  # not read: a later step may try again
@@ -263,7 +265,7 @@ class _Build:
             # other builds and their deadlines never wait on it.
             supported, meta = await asyncio.get_running_loop().run_in_executor(
                 _PAGE_READERS, _read_page, text, self.company)
-            self.evidence.add_supported(url, "nimble", supported, meta)
+            self.evidence.add_supported(url, provider, supported, meta)
             self._publish()
 
     def _promise(self, url: str) -> int:
@@ -327,6 +329,7 @@ class WebEngine:
         self._router: Any = None
         self._slots: asyncio.Semaphore | None = None  # created on the serving event loop
         self._tavily = bool(os.environ.get("TAVILY_API_KEY"))
+        self._kernel: KernelPool | None = None  # created on the serving event loop
 
     def _get_router(self) -> Any:
         if self._router is None:
@@ -342,6 +345,8 @@ class WebEngine:
                 if os.environ.get("TAVILY_BASE_URL"):
                     tavily["api_base_url"] = os.environ["TAVILY_BASE_URL"]
                 config["tavily"] = tavily
+            if os.environ.get("KERNEL_BASE_URL"):
+                config["kernel"] = {"base_url": os.environ["KERNEL_BASE_URL"]}
             self._router = AsyncWebRouter("nimble", provider_config=config,
                                           timeout_cooldown=False)
         return self._router
@@ -371,8 +376,10 @@ class WebEngine:
             return job.result()
         if self._slots is None:
             self._slots = asyncio.Semaphore(PROVIDER_SLOTS)
+        if self._kernel is None and kernel_configured():
+            self._kernel = KernelPool(router)
         gateway = Gateway(router, job, deadline, self._settings.call_timeout, self._tavily,
-                          live=_live_endpoint(), slots=self._slots)
+                          live=_live_endpoint(), slots=self._slots, kernel=self._kernel)
         build = _Build(gateway, job, self._settings)
         try:
             await asyncio.wait_for(build.run(), max(1.0, gateway.remaining()))

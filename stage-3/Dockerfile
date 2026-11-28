@@ -9,6 +9,10 @@ WORKDIR /app
 
 # Every runtime dependency, WebRouter and its provider SDKs included, is installed here at
 # build time; at run time the service needs no network except the provider endpoints.
+# libatomic1: the Node driver bundled in the Playwright client needs it on slim images. No
+# browser is downloaded: kernel sessions are remote, reached over CDP.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt constraints.txt ./
 RUN pip install -r requirements.txt -c constraints.txt
 

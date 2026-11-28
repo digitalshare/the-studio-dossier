@@ -123,6 +123,14 @@ def visible_text(markdown: str) -> str:
     return _MD_ESCAPE.sub(r"\1", text)
 
 
+def looks_like_page_text(text: str) -> bool:
+    """Whether a browser's text of a page looks like one: not empty, and broken into lines
+    (a page's blocks and header lines are separate lines; a long text with no line break
+    at all is a reader that lost them)."""
+    stripped = text.strip()
+    return bool(stripped) and ("\n" in stripped or len(stripped) <= 300)
+
+
 def page_sentences(served: str) -> tuple[list[str], tuple[str | None, str | None]]:
     """A served page's citable sentences and its header's kind and publication time
     (ruling R2-2): a sentence counts only when it is a whole sentence (Appendix A.1,

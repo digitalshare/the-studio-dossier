@@ -21,6 +21,9 @@ from typing import Any, TypeVar
 from web_router import ExtractFailedError, ProviderError, WebRouterError
 
 from dossier.research import BuildJob
+from dossier.research.kernel import (KERNEL_COST, MAX_QUEUE_WAIT, MAX_SESSIONS, KernelPool,
+                                     KernelUnavailable)
+from dossier.research.pages import looks_like_page_text
 
 log = logging.getLogger("dossier.research")
 
@@ -96,8 +99,10 @@ class Gateway:
     """The provider calls of one build."""
 
     def __init__(self, router: Any, job: BuildJob, deadline: float, call_timeout: float,
-                 tavily: bool, live: bool, slots: asyncio.Semaphore) -> None:
+                 tavily: bool, live: bool, slots: asyncio.Semaphore,
+                 kernel: KernelPool | None = None) -> None:
         self._router = router
+        self._kernel = kernel  # shared by every build; None when kernel is not configured
         self._slots = slots  # shared by every build: provider requests in flight
         self._job = job
         self.budget = Budget(job)
@@ -262,6 +267,44 @@ class Gateway:
         return [Hit(url=r.url, title=r.title or "", snippet=r.content or r.description or "",
                     provider=provider)
                 for r in (response.results if response is not None else [])]
+
+    def read_cost(self) -> int:
+        """Units one page's browser text is expected to cost now."""
+        return KERNEL_COST if self._kernel is not None and self._kernel.usable() else RENDER_COST
+
+    async def read_page(self, url: str) -> tuple[str | None, str]:
+        """A page's browser text and the provider that served it: a kernel session when
+        one can serve it soon, else (and when the session fails or its text does not look
+        like a page's) a Nimble render. Raises CallFailed when no reader answered."""
+        pool = self._kernel
+        if pool is not None and pool.usable() and pool.expected_wait() <= MAX_QUEUE_WAIT:
+            # Sessions can all end at once (the vendor restarts or resets them): try past
+            # every stale one to a freshly opened session before rendering.
+            for _ in range(MAX_SESSIONS + 1):
+                try:
+                    handle = await pool.acquire()
+                except KernelUnavailable as exc:
+                    log.info("%s: %s", url, exc)
+                    break
+                started = time.monotonic()
+                try:
+                    text = await self._attempt(KERNEL_COST, lambda: pool.load(handle, url),
+                                               f"kernel {url}", ("kernel", "load"), retries=0)
+                except CallFailed as exc:
+                    pool.give_back(handle, healthy=False)
+                    if exc.lost:
+                        break  # no answer in time: render rather than wait again
+                    continue  # refused, or the session is gone: try another session
+                except Exception as exc:  # noqa: BLE001 - the session failed (gone, crashed)
+                    log.info("kernel session failed on %s: %s", url, exc)
+                    pool.give_back(handle, healthy=False)
+                    continue
+                pool.give_back(handle, healthy=True, took=time.monotonic() - started)
+                if text is not None and looks_like_page_text(text):
+                    return text, "kernel"
+                log.info("kernel text of %s does not look like a page; rendering", url)
+                break
+        return await self.extract(url, render=True), "nimble"
 
     async def extract(self, url: str, render: bool = False) -> str | None:
         """The served text of ``url`` through Nimble, or None when it has no page. With
