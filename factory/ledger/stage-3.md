@@ -128,8 +128,8 @@ Each entry is `id [mark] requirement ‖ proof`.
 - S3-099 [U] as_of at or after that time and before the next build returns the imported fields (state ready even if the dossier's state is failed); earlier → 404. ‖ IMP1.
 - S3-100 [U] An imported dossier with researched_at null answers every as_of (and /values) 404 until a build completes ready; its first ready build is the first (initial entries). ‖ IMP1 failed dossier.
 - S3-101 [U] After import, a later build that gathers an imported (field, value, URL, provider) keeps the imported learned_at; the same selected value keeps its learned_at. ‖ IMP, REFRESH.
-- S3-102 [U] From a stage-2 export, every build the stage-2 service made is kept with its time, outcome and spending. **KNOWN GAP: see G-06.** ‖ IMP2 with ready, failed, ready.
-- S3-103 [U] Each kept ready build keeps the candidates it gathered and one version per URL it gathered, true_from from that page's Effective and Published lines; as_of, /values and candidate learned_at answer as if stage 3 had made those builds. **KNOWN GAP: see G-06.** ‖ IMP2.
+- S3-102 [U] From a stage-2 export, every build the stage-2 service made is kept with its time, outcome and spending. **KNOWN GAP S3-UPG: see C-01.** ‖ IMP2 with ready, failed, ready.
+- S3-103 [U] Each kept ready build keeps the candidates it gathered and one version per URL it gathered, true_from from that page's Effective and Published lines; as_of, /values and candidate learned_at answer as if stage 3 had made those builds. **KNOWN GAP S3-UPG: see C-01.** ‖ IMP2.
 - S3-104 [U] State stage 2 had itself imported counts as one ready build at researched_at. ‖ stage1 → stage2 → stage3.
 - S3-105 [U] History after a stage-2 import is still one initial entry per valued field, and an as_of response takes each field's learned_at and true_from from that history while it shows the imported value. ‖ IMP2.
 - S3-106 [U] After a stage-1 or stage-2 import executives is unknown in the current state and in every kept build, with no history entry. ‖ IMP.
@@ -194,3 +194,17 @@ Confirmed unless listed: all stage-1 rulings and entries as amended for stage 2,
 - G-11 Reset and seq. Reset clears history, feed, versions and the learned_at store; seq may start again at 1.
 - G-12 /values field members. Return exactly value, true_from, citations (no status or candidates). as_of responses use the full GET dossier shape with dossier_id.
 - G-13 A build is placed before or after as_of by its own time; a running build is not part of any as_of answer, its spend included. Why: it has not completed, and the answer must be the same after export or restart.
+
+## PRODUCER DECISIONS (binding)
+
+- C-01 (producer; settles G-06 and the stage-2 part of G-07). The frozen stage-2 export (stage-2/dossier/snapshot.py at fda5df3) holds only the latest candidates (no Effective date, no build list), plus researched_at and the total spent_units. The freeze stands. A stage-3 import of our stage-2 export therefore treats each dossier as ONE ready build at researched_at, as in the stage-1 case:
+  - candidates as exported;
+  - each candidate's true_from = the UTC date of its exported published_at, or null;
+  - learned_at = retrieved_at;
+  - one page version per exported candidate URL;
+  - spent_units = the exported total;
+  - one initial history entry per field with a value; the feed empty; executives unknown with no history;
+  - a dossier with researched_at null answers as_of with 404 until a build completes.
+  - **KNOWN GAP S3-UPG** (S3-102, S3-103; S3-007 for gatherings before the import): earlier builds, outcomes, spending, replaced pages and Effective dates cannot be recovered from our stage-2 export. So as_of before researched_at is 404, and /values reflects only the last build.
+  - **Required of the stage-3 export** (so a later stage does not meet the same gap; bears on S3-108..S3-110): complete from the start, with every build and its time, outcome, spend and candidates, and every gathered URL with its Effective and Published lines.
+  - Supervisor's notes. "Every gathered URL" includes pages with no candidates (S3-068, S3-109). The export also needs what S3-109 and S3-007 depend on but C-01 does not list: history, feed and the next seq (S3-108), and each candidate identity's first-gathered time (G-08). C-01 does not say what happens to the exported spend of a dossier with researched_at null; the second bullet under G-06 stays a proposal. G-01..G-05, G-08..G-13 and the carry-over table are not yet decided.
