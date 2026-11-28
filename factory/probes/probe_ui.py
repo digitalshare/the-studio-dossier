@@ -153,7 +153,7 @@ def check_dossier_screen(x, page, body):
     x.ok(len(ids(page, "dossier-researched-at")) == (body["researched_at"] is not None), "dossier-researched-at presence")
     order = ids(page, "field-(" + "|".join(FIELDS) + ")")
     x.ok(order == [f"field-{f}" for f in FIELDS], f"field order {order}")
-    for f, field in body["fields"].items():
+    for f, field in ((f, body["fields"][f]) for f in FIELDS):  # stage 3: executives has no testids
         x.ok(tid(page, f"field-{f}").get_attribute("data-status") == field["status"], f"{f} data-status")
         values = ids(page, f"field-value-{f}")
         x.ok(len(values) == (field["value"] is not None), f"{f} field-value presence")
@@ -185,7 +185,7 @@ def dossier_evidence_contested_and_list_screens(x):
         page.goto(f"/dossiers/{d}")
         check_dossier_screen(x, page, body)
         page.goto(f"/dossiers/{d}/evidence")
-        for f, field in body["fields"].items():
+        for f, field in ((f, body["fields"][f]) for f in FIELDS):  # stage 3: executives has no testids
             expect(tid(page, f"evidence-{f}")).to_be_attached()
             cands = field.get("candidates", [])
             wait_for(lambda: len(ids(page, rf"candidate-{f}-\d+")) == len(cands), 6)

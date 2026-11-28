@@ -94,3 +94,20 @@ Stage-2 screens and final checks: `probe_ui.py --source STAGE1_URL`, `probe_ui_e
 `design-notes-stage2.md`), `probe_waits.py` (S2-021: build time outside 429 waits).
 Against stage 2, run `probe_stage1.py` with `--stage 2` so pages are judged by browser text.
 `probe_ui_notes.py` checks design notes N1-N4 in the page.
+
+## Stage 3
+
+Oracle and model: `stage3.py` (executives, true_from, learned_at, history, feed, as_of, page
+versions, /values). Open readings are marked R1-R4 in the file. Only key.json `expected["3"]`
+and earlier were compared (84/84 for "3").
+
+```sh
+python meter.py --stage 3 [--epoch N | --epoch-switch | --throttle | --weather] --json NEW.json
+python probe_s3.py gen NEW_DIR                      # crafted corpus
+python probe_s3.py crafted NEW_DIR --service S --mock M      # mock must serve NEW_DIR
+python probe_s3.py sample --service S --mock M      # sample, epochs 0, 1, 0
+python probe_s3.py edges  --service S --mock M      # 422/404/401, paging, concurrency
+python probe_s3_upgrade.py --source1 STAGE1 --source2 STAGE2 --service S --service2 S2
+python probe_s3_restart.py CONTAINER --service S    # SIGKILL and start the same container
+python probe_ui_s3.py NEW_DIR --service S --mock M  # executives on the screens
+```

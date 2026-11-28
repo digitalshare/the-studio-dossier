@@ -19,6 +19,7 @@ import time
 
 from appendixa import FIELDS, Corpus, citation_problems, sentences, supported_value
 from stage2 import Corpus2, parse_published, rank_key
+from stage3 import FIELDS3, Corpus3, Model, dossier_problems
 from common import HERE, Mock, Service, args_parser, kinds
 
 
@@ -112,6 +113,26 @@ def judge2(corpus, body, domain, calls, epoch):
     return rows, problems
 
 
+def judge3(corpus, body, domain, calls, epoch, model, spent):
+    """Stage 3. "correct" = selected value AND status right, over seven fields; problems also
+    list every strict fault: candidates and order, titles, true_from, learned_at, citations."""
+    versions = corpus.versions(domain, epoch)
+    model.add(domain, body["researched_at"], spent, versions)
+    build = model.current(domain)
+    total = sum(b["spent"] for b in model.dossiers[domain]["builds"])
+    problems = dossier_problems(body, build, total)
+    rows = {}
+    for f in FIELDS3:
+        got, want = body["fields"].get(f, {}), build["fields"][f]
+        value, status = got.get("value"), got.get("status")
+        keys = sorted("|".join(str(c.get(k)) for k in ("title", "value", "url")) for c in got.get("candidates", []))
+        rows[f] = {"value": value, "status": status, "cites": len(got.get("citations", [])),
+                   "known": value is not None, "correct": (value, status) == (want["value"], want["status"]),
+                   "candidates": len(got.get("candidates", [])), "expected_candidates": len(want["candidates"]),
+                   "keys": keys, "problems": [p for p in problems if p.startswith(f)]}
+    return rows, problems
+
+
 def reread_problems(domain, calls, previous):
     """Ruling R-02b: after the domain lite search, a refresh re-reads a cited URL for each
     previously known field that the domain search's own texts leave unsupported."""
@@ -156,10 +177,13 @@ def run_pass(name, svc, mock, token, corpus, a, epoch, previous):
         late = mock.log()[len(calls):]
         units = sum(c["cost"] for c in calls)
         # S1-118: a build's citations are text served in that build
-        rows, problems = (judge2 if a.stage == 2 else judge)(corpus, body, domain, calls, epoch)
+        if a.stage == 3:
+            rows, problems = judge3(corpus, body, domain, calls, epoch, a.model, units)
+        else:
+            rows, problems = (judge2 if a.stage == 2 else judge)(corpus, body, domain, calls, epoch)
         if name == "refresh" and a.stage == 1:
             problems += reread_problems(domain, calls, previous[domain])
-        if a.stage == 2:
+        if a.stage >= 2:
             problems += gathering_problems(calls)
         previous[domain] = body
         if body["state"] != "ready":
@@ -249,7 +273,7 @@ def renders(results):
     have = sum(f.get("candidates", 0) for r in results for f in r["fields"].values())
     want = sum(f.get("expected_candidates", 0) for r in results for f in r["fields"].values())
     print(f"stage 2: rendered extracts {len(rendered)} ({sum(c['cost'] for c in rendered)} units), plain "
-          f"{len(calls) - len(rendered)}; fields fully correct (strict) {strict}/{6 * len(results)}; "
+          f"{len(calls) - len(rendered)}; fields fully correct (strict) {strict}/{sum(len(r['fields']) for r in results)}; "
           f"candidates returned {have} of {want}")
 
 
@@ -280,7 +304,7 @@ def report(name, results):
         ok = sum(f["correct"] for f in r["fields"].values())
         cites = sum(f["cites"] for f in r["fields"].values())
         print(f"{r['domain']:26} {r['state']:7} units={r['units']:3} {r['seconds']:5.1f}s "
-              f"known={known} correct_known={ok_known} correct={ok}/6 citations={cites} "
+              f"known={known} correct_known={ok_known} correct={ok}/{len(r['fields'])} citations={cites} "
               + " ".join(f"{k}:{n}x={u}u" + (f"({e} err)" if e else "")
                          for k, (n, u, e) in sorted(r["kinds"].items())))
         for p in r["problems"]:
@@ -296,7 +320,7 @@ def report(name, results):
     nprob = sum(len(r["problems"]) for r in results)
     print(f"TOTAL units={units} builds={len(results)} units/build={units / len(results):.1f} "
           f"max/build={max(r['units'] for r in results)}")
-    print(f"TOTAL correct_known={ok_known} correct={ok}/{6 * len(results)} "
+    print(f"TOTAL correct_known={ok_known} correct={ok}/{sum(len(r['fields']) for r in results)} "
           f"units/correct_known={units / ok_known if ok_known else float('inf'):.2f} "
           f"units/correct={units / ok if ok else float('inf'):.2f} problems={nprob}")
     print("by call kind (calls, units, non-200):")
@@ -311,7 +335,7 @@ def main():
     p.add_argument("--weather", action="store_true")
     p.add_argument("--throttle", action="store_true",
                    help="429 to the first attempt of each distinct nimble call (E1)")
-    p.add_argument("--stage", type=int, default=1, choices=(1, 2))
+    p.add_argument("--stage", type=int, default=1, choices=(1, 2, 3))
     p.add_argument("--epoch", type=int, default=0)
     p.add_argument("--epoch-switch", action="store_true",
                    help="build in epoch 0, switch the mock to epoch 1, refresh (S1-118/119, R-02)")
@@ -320,7 +344,8 @@ def main():
     p.add_argument("--no-refresh", action="store_true")
     p.add_argument("--json", help="write full results here (must not exist)")
     a = p.parse_args()
-    corpus = (Corpus2 if a.stage == 2 else Corpus)(a.corpus)
+    corpus = {1: Corpus, 2: Corpus2, 3: Corpus3}[a.stage](a.corpus)
+    a.model = Model()
     svc, mock = Service(a.service), Mock(a.mock, a.token)
     svc.reset()
     token = svc.login()
@@ -331,9 +356,9 @@ def main():
         epoch = 1 if a.epoch_switch and name == "refresh" else a.epoch
         results = run_pass(name, svc, mock, token, corpus, a, epoch, previous)
         summary = report(name, results)
-        if a.stage == 2:
+        if a.stage >= 2:
             renders(results)
-        if a.stage == 2:
+        if a.stage >= 2:
             pass    # the floor tables are stage 1's
         elif name == "build":
             compare_floors(results, epoch)
