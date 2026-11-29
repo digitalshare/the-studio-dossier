@@ -210,6 +210,7 @@ async def _round(pages, units, monkeypatch, kernel=True, sessions=1, slow=0.05, 
     while pending := [t for t in build.resolving if not t.done()]:
         await asyncio.gather(*pending)
     origins = {c.url: c.origin for cs in build.evidence.candidates().values() for c in cs}
+    router.build = build  # for tests that look at the build's state afterwards
     return origins, gw.budget, router
 
 
@@ -490,3 +491,31 @@ def test_f5_copies_sharing_an_original_whose_read_failed_share_one_fetch(kernel,
     assert all(origins[f"https://copy{i}.test/p"] == "wire.test" for i in range(copies))
     assert [u for k, u in router.calls if k == "extract"].count(original) == 1
     assert budget.reserved == 0
+
+
+
+def test_f3_a_waiting_original_that_no_longer_fits_stays_an_evidence_url(monkeypatch):
+    """F3 class under C-08: render, 9 units, a binding round. The held unit and the free
+    room go to two copies' originals, so the round's waiting page (the first copy's
+    original) no longer fits a render. Its header is fetched for the origin, and it stays
+    an evidence URL (not marked read), to be read whenever room allows."""
+    original = "https://wirepage.test/p"
+    pages = [copy_of("https://daily.test/p", original),
+             copy_of("https://echo.test/p", "https://hidden.test/x"),
+             page(original, "Kind: news\nRegistrant: wire.test",
+                  "The legal name is Acme Robotics Ltd."),
+             hidden("https://hidden.test/x", "agency.test")]
+
+    class SlowRenders(FakeRouter):
+        async def extract(self, url, provider_options=None, **kwargs):
+            if (provider_options or {}).get("render"):
+                await asyncio.sleep(0.05)
+            return await super().extract(url, provider_options, **kwargs)
+
+    origins, budget, router = asyncio.run(_round(pages, 9, monkeypatch, kernel=False,
+                                                 router=SlowRenders(pages)))
+    assert origins["https://daily.test/p"] == "wire.test"
+    assert origins["https://echo.test/p"] == "agency.test"
+    assert ("extract", original) in router.calls and ("render", original) not in router.calls
+    assert original not in router.build.read  # still an evidence URL
+    assert budget.spent <= 9 and budget.reserved == 0

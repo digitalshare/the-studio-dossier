@@ -455,13 +455,19 @@ class _Build:
         is no page there, or no provider could serve it (its host then stands for its
         origin; logged). ``booked``: a unit is booked for this page's fetch; it is used by
         that fetch, or given back once it is known that no fetch of this page is needed."""
-        if url in self.waiting:  # held back in this round (C-08): read it now, as evidence
+        if url in self.waiting and (  # held back in this round (C-08): read it now, as evidence
+                self._room() + (EXTRACT_COST["nimble"] if booked else 0) >= self.gw.read_cost()):
             self.waiting.discard(url)
-            if self._room() + (EXTRACT_COST["nimble"] if booked else 0) >= self.gw.read_cost():
-                booked = self._give_back(booked)
-                self._start_read(url)
+            booked = self._give_back(booked)
+            self._start_read(url)
+        # (Not fitting, it stays waiting: the header fetch below gives the origin, and the
+        # round still reads it as evidence if room comes free, F3.)
         if url in self.parsed and url not in self.originals:
-            await asyncio.shield(self.parsed[url])
+            try:
+                await asyncio.shield(self.parsed[url])
+            except asyncio.CancelledError:
+                self._give_back(booked)  # cancelled while waiting: the unit goes back
+                raise
             outcome = self.read_outcome.get(url)
             if outcome == PAGE:  # its header came with the read
                 self._give_back(booked)

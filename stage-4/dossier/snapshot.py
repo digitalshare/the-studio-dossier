@@ -146,6 +146,19 @@ def _is_str(value: Any) -> bool:
     return isinstance(value, str)
 
 
+def _is_key(value: Any) -> bool:
+    """A string the journal stores as a key column (user id, token, batch id): it must be
+    encodable as UTF-8, so no lone surrogate (ruling C-14). Strings kept inside JSON
+    documents (an email, a display name) may hold one; they are stored escaped."""
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -399,7 +412,7 @@ def batch_from_doc(b: Any, state: State | None = None, journal: bool = False) ->
     """A batch of a stage-4 export (or the journal); checked against ``state`` when given.
     The journal is this service's own record: a batch counted past its budget there (every
     billed unit is counted, spec Restarts) loads, logged; an import refuses it."""
-    _check(isinstance(b, dict) and _is_str(b.get("id")) and 0 < len(b["id"]) <= 64, "batch id")
+    _check(isinstance(b, dict) and _is_key(b.get("id")) and 0 < len(b["id"]) <= 64, "batch id")
     budget, spent = b.get("budget_units"), b.get("spent_units")
     _check(_is_int(budget) and 1 <= budget <= 100_000, "batch budget_units")
     _check(_is_int(spent) and spent >= 0 and (journal or spent <= budget), "batch spent_units")
@@ -437,14 +450,15 @@ def import_state(envelope: dict[str, Any]) -> State:
 
     state = State()
     for u in _list_of_objects(raw, "users"):
-        _check(all(_is_str(u.get(k)) for k in ("id", "email", "display_name", "password_hash")),
+        _check(_is_key(u.get("id")) and all(_is_str(u.get(k)) for k in
+                                            ("email", "display_name", "password_hash")),
                "malformed user")
         _check(u["id"] not in state.users and state.find_by_email(u["email"]) is None,
                "duplicate user")
         state.add_user(User(id=u["id"], email=u["email"], display_name=u["display_name"],
                             password_hash=u["password_hash"]))
     for t in _list_of_objects(raw, "tokens"):
-        _check(_is_str(t.get("token")) and t["token"] != "" and _is_str(t.get("user_id"))
+        _check(_is_key(t.get("token")) and t["token"] != "" and _is_key(t.get("user_id"))
                and t["user_id"] in state.users,
                "malformed token")
         state.tokens[t["token"]] = t["user_id"]

@@ -417,3 +417,37 @@ def test_an_import_with_a_hostless_url_is_refused(data_dir):
         text = json.dumps(exported).replace("https://acme-robotics.test/about", "https:///p")
         assert (await a.http.post("/_test/import", json=json.loads(text))).status_code == 422
     asyncio.run(body())
+
+
+def test_a_surrogate_in_a_key_string_is_422_and_one_in_a_name_imports(data_dir):
+    """C-14 (S4-096, S4-089): a lone surrogate in a string the journal stores as a key
+    column (a token here) makes the state invalid: 422, nothing changed. One inside a display
+    name is kept in a JSON document and is fine: the service's own export with it imports,
+    and exports and imports again, with 204."""
+    async def body():
+        a = Service()
+        await a.http.post("/_test/reset", json=FIXTURE)
+        token = (await a.http.post("/auth/login", json={
+            "email": "ada@example.com", "password": "correct horse"})).json()["token"]
+        h = {"Authorization": f"Bearer {token}"}
+        exported = (await a.http.get("/_test/export")).json()
+
+        bad = json.loads(json.dumps(exported))
+        bad["state"]["tokens"][0]["token"] = "\ud800"
+        r = await a.http.post("/_test/import", content=json.dumps(bad),
+                              headers={"Content-Type": "application/json"})
+        assert r.status_code == 422, r.text
+        assert (await a.http.get("/dossiers", headers=h)).status_code == 200  # unchanged
+
+        named = json.loads(json.dumps(exported))
+        named["state"]["users"][0]["display_name"] = "Ada \ud800"
+        r = await a.http.post("/_test/import", content=json.dumps(named),
+                              headers={"Content-Type": "application/json"})
+        assert r.status_code == 204, r.text
+        again = (await a.http.get("/_test/export")).text
+        r = await a.http.post("/_test/import", content=again,
+                              headers={"Content-Type": "application/json"})
+        assert r.status_code == 204, r.text
+        b = Service()  # the journal holds it and loads it
+        assert (await b.http.get("/_test/export")).status_code == 200
+    asyncio.run(body())

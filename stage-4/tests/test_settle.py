@@ -150,9 +150,11 @@ def test_a_batch_over_ghost_originals_through_the_service_stays_in_budget_and_re
     claims = [{"field": "ceo", "value": "Nadia Brook", "url": url,
                "excerpt": "Nadia Brook is the CEO of Ghost Orig."} for url in GONE]
 
+    router = EveryHit(copies + plains, claims=claims, missing=set(GONE))
+
     async def body():
         engine = WebEngine(Settings())
-        engine._router = EveryHit(copies + plains, claims=claims, missing=set(GONE))  # noqa: SLF001
+        engine._router = router  # noqa: SLF001
         api = Api(engine)
         await api.reset()
         r = await api.http.post("/batches", json={"domains": [domain], "budget_units": 50},
@@ -168,5 +170,16 @@ def test_a_batch_over_ghost_originals_through_the_service_stays_in_budget_and_re
         imported = await api.http.post("/_test/import", json=exported)
         return batch, imported.status_code, imported.text
     batch, status, text = asyncio.run(body())
-    assert batch["state"] == "done" and batch["spent_units"] <= 50
+    # the trigger happened: copies were read whose originals this build had read and been
+    # served no page (each answered 404)
+    gone_loaded = {u for k, u in router.calls if k == "load" and u in GONE}
+    copies_read = [u for k, u in router.calls if k == "kernel" and "copy" in u]
+    assert gone_loaded and copies_read
+    assert not [u for k, u in router.calls if k == "extract" and u in GONE]  # not re-fetched
+    # billed units, from the vendor's side: lite searches 1, research 25, a served kernel
+    # load 1, a render 3, a plain extract 1 (404 loads cost nothing)
+    price = {"search": 1, "research": 25, "kernel": 1, "render": 3, "extract": 1}
+    billed = sum(price.get(kind, 0) for kind, _ in router.calls)
+    assert billed == batch["spent_units"] <= 50
+    assert batch["state"] == "done"
     assert status == 204, text

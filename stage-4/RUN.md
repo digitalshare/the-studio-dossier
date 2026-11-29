@@ -235,7 +235,9 @@ so it answers the same after an export/import.
   ready build at its `researched_at` with the exported candidates (`true_from` from
   `published_at`), one `initial` entry per valued field, and an empty feed. Only a stage-4
   export may hold batches, and none whose id `b_N` is one `next_batch_seq` would issue
-  again.
+  again. A string the journal stores as a key column (a user id, a token, a batch id) must
+  be valid UTF-8, so one with a lone surrogate is 422 (ruling C-14); an email or display
+  name with one imports, kept escaped in its JSON document.
 
 ## Independent sources and investors (stage 4)
 
