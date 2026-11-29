@@ -192,6 +192,9 @@ class _Build:
             for future in pending:
                 future.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
+            for url in list(self.booked):  # bookings no fetch used (a cancelled build)
+                self._unbook(url)
+            self._release_held_unit()
 
     async def _domain_search(self) -> None:
         """The build's one successful search whose query is exactly the domain; through
@@ -457,7 +460,11 @@ class _Build:
         if url in self.originals:  # another page's fetch of it, shared
             self._give_back(booked)
             return await asyncio.shield(self.originals[url])
-        self.read.add(url)  # obtained once: no later round reads it again (S2)
+        if url not in self.hits and url not in self.cited:
+            # fetched only for its origin: obtained once, no later round reads it (S2)
+            self.read.add(url)
+        # A search result or cited page stays an evidence URL: the header fetch gives its
+        # origin now, and its browser read still comes in its turn (S4-018, H-04).
         fetch = self._fetch_original(url, ticket, booked)
         self.originals[url] = (self._reserved_task(fetch, EXTRACT_COST["nimble"]) if booked
                                else asyncio.ensure_future(fetch))

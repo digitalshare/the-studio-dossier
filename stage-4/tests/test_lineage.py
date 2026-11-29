@@ -173,7 +173,7 @@ def read_round(pages, units, monkeypatch, kernel=True, sessions=1, slow=0.05, ro
 
 
 async def _round(pages, units, monkeypatch, kernel=True, sessions=1, slow=0.05, round_of=None,
-                 pool=None, domain=ACME, router=None):
+                 pool=None, domain=ACME, router=None, blind=False):
     import time
 
     import dossier.research.kernel as kernel_module
@@ -205,6 +205,8 @@ async def _round(pages, units, monkeypatch, kernel=True, sessions=1, slow=0.05, 
     if round_of is not None:
         build.read.update(u for u in build.ranking["q"][round_of:])  # later rounds' pages
     await build._read_queue()
+    if blind:  # the build's last step: the pages whose snippets showed nothing
+        await build._read_queue(blind=True)
     while pending := [t for t in build.resolving if not t.done()]:
         await asyncio.gather(*pending)
     origins = {c.url: c.origin for cs in build.evidence.candidates().values() for c in cs}
@@ -434,3 +436,21 @@ def test_f2_an_original_waiting_in_the_round_is_read_as_evidence(kernel, units, 
     assert ("extract", original) not in router.calls  # no header-only fetch
     assert origins["https://daily.test/p"] == "wire.test"
     assert budget.spent == units and budget.reserved == 0
+
+
+
+@pytest.mark.parametrize("kernel", [False, True], ids=["render", "kernel"])
+def test_f3_an_original_that_is_a_search_result_is_still_read_as_evidence(kernel, monkeypatch):
+    """F3 (S4-018, H-04): the copy's original is a search result whose snippet shows
+    nothing, due only in the last step. Its header is fetched for the copy's origin, and
+    it is still read as evidence in its turn; only a page fetched solely for an origin is
+    left unread."""
+    original = "https://wirepage.test/p"
+    pages = [copy_of("https://daily.test/p", original), plain("https://b.test/p"),
+             page(original, "Kind: news\nRegistrant: wire.test",
+                  "The team writes about its tools every week.")]
+    origins, budget, router = asyncio.run(_round(pages, 80, monkeypatch, kernel=kernel,
+                                                 sessions=4, blind=True))
+    assert origins["https://daily.test/p"] == "wire.test"
+    assert all(loaded(router, p["url"]) for p in pages)
+    assert budget.reserved == 0
