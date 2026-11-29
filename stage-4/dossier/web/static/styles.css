@@ -162,6 +162,14 @@ input[type="text"], input[type="email"], input[type="password"], input[type="sea
 .member-name { font-size: 1.15rem; font-weight: 700; margin: 0 0 var(--space-2); }
 .exec-title + .exec-title { margin-top: var(--space-4); }
 .field.investors .members + .muted { margin-top: var(--space-3); }  /* names not listed */
+.field.executives .independence { margin-bottom: var(--space-3); }  /* as the title rows (D6) */
+/* Investors (stage 4): one compact row per member (D8) */
+.members.compact { gap: var(--space-2); }
+.members.compact .member + .member { padding-top: var(--space-2); }
+.members.compact dt { margin-bottom: var(--space-1); }
+.members.compact .member-name { font-size: 1rem; }
+.members.compact dd > .muted { margin: 0 0 var(--space-1); font-size: 0.88rem; }
+.cited { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); font-size: 0.88rem; }
 .exec-title h3 { font-size: 1rem; margin: 0; }
 .exec-title .section-head { margin-bottom: var(--space-2); }
 

@@ -6,7 +6,8 @@
 import { Reads, Write } from "../api.js";
 import { chip, h, loading, notice, replace, safeLink } from "../dom.js";
 import {
-  EXEC_TITLES, FIELDS, contestedTitles, dataValue, independenceText, kindLabel, noValueText,
+  EXEC_TITLES, FIELDS, NOT_LISTED, contestedTitles, dataValue, independenceText, kindLabel,
+  noValueText, originsOf, sourcesText,
   providerLabel, statusLabel, units, value, when,
 } from "../format.js";
 import { notFound } from "./common.js";
@@ -153,12 +154,12 @@ function fieldCard(name, label, field, d) {
       ? h("p", { class: "field-value break", testid: `field-value-${name}`, dataset: { value: dataValue(field.value) } },
         value(name, field.value))
       : h("p", { class: "field-none" }, noValueText(d)),
-    independence(field),
-    field.status === "contested"
+    field.status === "contested" // right under the value, as in stage 3 (D5)
       ? h("p", { class: "muted", testid: `field-contested-${name}` },
         `Sources disagree: ${new Set(candidates.map((c) => dataValue(c.value).trim())).size} different values. `,
         "The value shown is the most authoritative, most recent one.")
       : null,
+    independence(field),
     h("ol", { class: "citations", testid: `field-citations-${name}`, "aria-label": `${label} sources` },
       field.citations.map((c, i) => h("li", {
         class: "citation", testid: `citation-${name}-${i + 1}`, dataset: { provider: c.provider },
@@ -184,7 +185,7 @@ function executivesCard(field, d) {
       ? h("p", { class: "muted" }, `Sources disagree on the ${EXEC_TITLES.filter(([t]) => disputed.has(t)).map(([, , short]) => short).join(" and ")}. `,
         "Each title shows its most authoritative, most recent source.")
       : null,
-    independence(field),
+    independence(field, true),
     h("dl", { class: "members" }, EXEC_TITLES.map(([title, label, short]) => {
       const name = members.get(title);
       const sources = name === undefined ? []
@@ -209,8 +210,10 @@ function executivesCard(field, d) {
     })));
 }
 
-// The investors (stage 4): the members, each with the sources naming it, and the names that
-// only one source gives (not members). A stage-1, 2 or 3 API has no such field.
+// The investors (stage 4): the members, each in one compact row with its own independent
+// sources and the pages naming it (their excerpts are on the evidence screen), then the names
+// that only one independent source gives (not members). A stage-1, 2 or 3 API has no such
+// field.
 function investorsCard(field, d) {
   const candidates = field.candidates || [];
   const members = field.value || [];
@@ -221,28 +224,37 @@ function investorsCard(field, d) {
       chip(field.status, statusLabel(field.status))),
     h("p", { class: "muted" }, "A name counts as an investor when the company's own site or a filing ",
       "names it, or two independent sources do."),
-    members.length === 0 ? h("p", { class: "field-none" }, noValueText(d)) : null,
-    independence(field),
-    members.length ? h("dl", { class: "members" }, members.map((name, n) => {
+    members.length > 0 ? null
+      // names were found but none meets the rule: not the same as finding none (D2)
+      : others.length ? h("p", { class: "field-none" }, "No name meets the rule yet.")
+      : h("p", { class: "field-none" }, noValueText(d)),
+    independence(field, true),
+    members.length ? h("dl", { class: "members compact" }, members.map((name, n) => {
       const sources = candidates.filter((c) => dataValue(c.value).trim() === dataValue(name).trim());
+      const origins = originsOf(sources);
       return h("div", { class: "member" },
         h("dt", { class: "member-name break" }, name),
-        h("dd", {}, h("ol", { class: "citations", "aria-label": `${name} sources` }, sources.map((c, i) =>
-          h("li", { class: "citation" },
-            h("blockquote", { class: "break" }, `“${c.excerpt}”`),
-            h("div", { class: "meta" },
+        h("dd", {},
+          h("p", { class: "muted" }, sourcesText(origins)),
+          h("ul", { class: "cited", "aria-label": `${name} sources` }, sources.map((c, i) =>
+            h("li", {},
               safeLink(c.url, c.url, { class: "break", id: `investor-link-${n + 1}-${i + 1}` }),
-              sourceFacts(candidates, c)))))));
+              " ", h("span", { class: "muted" }, factsText(c, origins.length > 1)))))));
     })) : null,
-    others.length
-      ? h("p", { class: "muted" }, `Named by a single source, so not listed: ${others.join(", ")}.`)
-      : null);
+    others.length ? h("p", { class: "muted" }, `${NOT_LISTED}: ${others.join(", ")}.`) : null);
 }
 
 // Stage 4: the independent sources behind a value, or nothing for an earlier API.
-function independence(field) {
-  const text = independenceText(field);
+function independence(field, list = false) {
+  const text = independenceText(field, list);
   return text ? h("p", { class: "muted independence" }, text) : null;
+}
+
+// A page's facts in one line of text, for the compact investor rows (D8); its origin only
+// when the name has several (otherwise the line above names it).
+function factsText(c, withOrigin) {
+  return [kindLabel(c.kind), `via ${providerLabel(c.provider)}`, withOrigin && c.origin ? `Origin: ${c.origin}` : null,
+    c.published_at ? `published ${when(c.published_at)}` : "no publication date"].filter(Boolean).join(" · ");
 }
 
 // Kind, provider, publication time and (stage 4) the independent source, in the same order
@@ -253,6 +265,6 @@ function sourceFacts(candidates, citation) {
   const match = candidates.find((c) => c.url === citation.url && c.excerpt === citation.excerpt);
   if (!match) return provider;
   return [h("span", { class: "badge" }, kindLabel(match.kind)), provider,
-    match.origin ? h("span", { class: "badge" }, `source ${match.origin}`) : null,
+    match.origin ? h("span", { class: "badge" }, `Origin: ${match.origin}`) : null,
     h("span", {}, match.published_at ? `published ${when(match.published_at)}` : "no publication date")];
 }

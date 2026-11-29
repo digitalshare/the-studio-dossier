@@ -4,6 +4,7 @@ import { request } from "../api.js";
 import { chip, h, loading, notice, replace, safeLink } from "../dom.js";
 import {
   EXEC_TITLES, FIELDS, contestedTitles, dataValue, independenceText, kindLabel, noValueText,
+  originsOf, sourcesText,
   providerLabel, statusLabel, value, when,
 } from "../format.js";
 import { notFound } from "./common.js";
@@ -66,6 +67,7 @@ function executivesEvidence(field, d) {
     h("div", { class: "section-head" },
       h("h2", { id: "evidence-head-executives" }, "Executives"),
       chip(field.status, statusLabel(field.status))),
+    independence(field, true), // as on the dossier screen (D1)
     EXEC_TITLES.map(([title, label]) => {
       const mine = candidates.filter((c) => c.title === title);
       return h("div", { class: "exec-title" },
@@ -78,27 +80,32 @@ function executivesEvidence(field, d) {
     }));
 }
 
-// Stage 4: every investors candidate, grouped by name in rank order, each name marked as an
-// investor (a member) or as named by a single source. No test ids, as for executives.
+// Stage 4: every investors candidate, grouped by name: the members first, then the names
+// one independent source gives (as on the dossier screen, D7), each in rank order, with the
+// name's own independent sources. No test ids, as for executives.
 function investorsEvidence(field, d) {
   const candidates = field.candidates || [];
-  const names = [...new Map(candidates.map((c) => [dataValue(c.value).trim(), c.selected])).entries()];
+  const names = [...new Map(candidates.map((c) => [dataValue(c.value).trim(), c.selected])).entries()]
+    .sort(([, a], [, b]) => Number(b) - Number(a)); // a stable sort keeps the rank order
   return h("section", { class: "card", "aria-labelledby": "evidence-head-investors" },
     h("div", { class: "section-head" },
       h("h2", { id: "evidence-head-investors" }, "Investors"),
       chip(field.status, statusLabel(field.status))),
-    independence(field),
+    independence(field, true),
     names.length === 0 ? h("p", { class: "muted" }, emptyText(d)) : null,
-    names.map(([name, member]) => h("div", { class: "exec-title" },
-      h("div", { class: "section-head" }, h("h3", { class: "break" }, name),
-        h("span", { class: "badge" }, member ? "Investor" : "Named by one source, not listed")),
-      h("div", { class: "candidates" }, candidates
-        .filter((c) => dataValue(c.value).trim() === name)
-        .map((c) => candidateCard(c, c.value, { dataset: { selected: String(c.selected) } }))))));
+    names.map(([name, member]) => {
+      const mine = candidates.filter((c) => dataValue(c.value).trim() === name);
+      return h("div", { class: "exec-title" },
+        h("div", { class: "section-head" }, h("h3", { class: "break" }, name),
+          h("span", { class: "badge" }, member ? "Investor" : "Named by one independent source, not listed")),
+        h("p", { class: "muted" }, sourcesText(originsOf(mine))),
+        h("div", { class: "candidates" }, mine.map((c) =>
+          candidateCard(c, c.value, { dataset: { selected: String(c.selected) } }))));
+    }));
 }
 
-function independence(field) {
-  const text = independenceText(field);
+function independence(field, list = false) {
+  const text = independenceText(field, list);
   return text ? h("p", { class: "muted independence" }, text) : null;
 }
 
@@ -114,7 +121,7 @@ function candidateCard(c, shownValue, props) {
       safeLink(c.url, c.url, { class: "break" }),
       h("span", { class: "badge" }, kindLabel(c.kind)),
       h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`),
-      c.origin ? h("span", { class: "badge" }, `source ${c.origin}`) : null,
+      c.origin ? h("span", { class: "badge" }, `Origin: ${c.origin}`) : null,
       h("span", {}, c.published_at ? `published ${when(c.published_at)}` : "no publication date"),
       h("span", { class: "muted" }, `retrieved ${when(c.retrieved_at)}`)));
 }

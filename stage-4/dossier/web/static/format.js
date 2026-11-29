@@ -69,13 +69,29 @@ export function contestedTitles(field) {
   return new Set([...names].filter(([, set]) => set.size > 1).map(([title]) => title));
 }
 
+// Stage 4: "N independent source(s): a, b." for a list of origins; ``across`` names what
+// they are counted over when that is more than one value.
+export function sourcesText(origins, across = "") {
+  const n = origins.length;
+  return `${n} independent ${n === 1 ? "source" : "sources"}${across}: ${origins.join(", ")}.`;
+}
+
 // Stage 4: which independent sources stand behind a field's value, and since when two or
 // more have; null when the API sends no origins (an earlier stage) or the field is unknown.
-export function independenceText(field) {
+// For a list (executives, investors) the origins are those of all listed names together,
+// and the words say so (D3).
+export function independenceText(field, list = false) {
   if (!Array.isArray(field.origins) || field.origins.length === 0) return null;
-  const n = field.origins.length;
-  const sources = `${n} independent ${n === 1 ? "source" : "sources"}: ${field.origins.join(", ")}.`;
+  const sources = sourcesText(field.origins, list ? " across all listed names" : "");
   return field.corroborated_since ? `${sources} Corroborated since ${when(field.corroborated_since)}.` : sources;
 }
+
+// Stage 4: the distinct origins of some candidates, in order of first appearance.
+export function originsOf(candidates) {
+  return [...new Set(candidates.map((c) => c.origin).filter(Boolean))];
+}
+
+// Stage 4: a name only one independent source gives is not an investor (D9).
+export const NOT_LISTED = "Named by one independent source, so not listed";
 
 export const units = (n) => `${Number(n).toLocaleString("en-US")} ${n === 1 ? "unit" : "units"}`;
