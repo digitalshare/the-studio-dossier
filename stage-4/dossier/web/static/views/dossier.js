@@ -6,8 +6,8 @@
 import { Reads, Write } from "../api.js";
 import { chip, h, loading, notice, replace, safeLink } from "../dom.js";
 import {
-  EXEC_TITLES, FIELDS, contestedTitles, dataValue, kindLabel, noValueText, providerLabel, statusLabel,
-  units, value, when,
+  EXEC_TITLES, FIELDS, contestedTitles, dataValue, independenceText, kindLabel, noValueText,
+  providerLabel, statusLabel, units, value, when,
 } from "../format.js";
 import { notFound } from "./common.js";
 
@@ -112,7 +112,8 @@ export function renderDossier(app, domain) {
             "All evidence")),
         actionSlot),
       h("section", { class: "fields" }, FIELDS.map(([name, label]) => fieldCard(name, label, d.fields[name], d)),
-        d.fields.executives ? executivesCard(d.fields.executives, d) : null));
+        d.fields.executives ? executivesCard(d.fields.executives, d) : null,
+        d.fields.investors ? investorsCard(d.fields.investors, d) : null));
     // Redrawing while building must not take keyboard focus away from the user's control.
     if (focused) document.getElementById(focused)?.focus();
   }
@@ -152,6 +153,7 @@ function fieldCard(name, label, field, d) {
       ? h("p", { class: "field-value break", testid: `field-value-${name}`, dataset: { value: dataValue(field.value) } },
         value(name, field.value))
       : h("p", { class: "field-none" }, noValueText(d)),
+    independence(field),
     field.status === "contested"
       ? h("p", { class: "muted", testid: `field-contested-${name}` },
         `Sources disagree: ${new Set(candidates.map((c) => dataValue(c.value).trim())).size} different values. `,
@@ -182,6 +184,7 @@ function executivesCard(field, d) {
       ? h("p", { class: "muted" }, `Sources disagree on the ${EXEC_TITLES.filter(([t]) => disputed.has(t)).map(([, , short]) => short).join(" and ")}. `,
         "Each title shows its most authoritative, most recent source.")
       : null,
+    independence(field),
     h("dl", { class: "members" }, EXEC_TITLES.map(([title, label, short]) => {
       const name = members.get(title);
       const sources = name === undefined ? []
@@ -206,12 +209,50 @@ function executivesCard(field, d) {
     })));
 }
 
-// Kind, provider and publication time, in the same order and words as the evidence screen.
-// A stage-1 API sends no candidates, so only the provider is known then (ruling B-21).
+// The investors (stage 4): the members, each with the sources naming it, and the names that
+// only one source gives (not members). A stage-1, 2 or 3 API has no such field.
+function investorsCard(field, d) {
+  const candidates = field.candidates || [];
+  const members = field.value || [];
+  const others = [...new Set(candidates.filter((c) => !c.selected).map((c) => dataValue(c.value).trim()))];
+  return h("article", { class: "field executives investors", dataset: { status: field.status } },
+    h("div", { class: "field-top" },
+      h("span", { class: "field-label" }, "Investors"),
+      chip(field.status, statusLabel(field.status))),
+    h("p", { class: "muted" }, "A name counts as an investor when the company's own site or a filing ",
+      "names it, or two independent sources do."),
+    members.length === 0 ? h("p", { class: "field-none" }, noValueText(d)) : null,
+    independence(field),
+    members.length ? h("dl", { class: "members" }, members.map((name, n) => {
+      const sources = candidates.filter((c) => dataValue(c.value).trim() === dataValue(name).trim());
+      return h("div", { class: "member" },
+        h("dt", { class: "member-name break" }, name),
+        h("dd", {}, h("ol", { class: "citations", "aria-label": `${name} sources` }, sources.map((c, i) =>
+          h("li", { class: "citation" },
+            h("blockquote", { class: "break" }, `“${c.excerpt}”`),
+            h("div", { class: "meta" },
+              safeLink(c.url, c.url, { class: "break", id: `investor-link-${n + 1}-${i + 1}` }),
+              sourceFacts(candidates, c)))))));
+    })) : null,
+    others.length
+      ? h("p", { class: "muted" }, `Named by a single source, so not listed: ${others.join(", ")}.`)
+      : null);
+}
+
+// Stage 4: the independent sources behind a value, or nothing for an earlier API.
+function independence(field) {
+  const text = independenceText(field);
+  return text ? h("p", { class: "muted independence" }, text) : null;
+}
+
+// Kind, provider, publication time and (stage 4) the independent source, in the same order
+// and words as the evidence screen. A stage-1 API sends no candidates, so only the provider
+// is known then (ruling B-21).
 function sourceFacts(candidates, citation) {
   const provider = h("span", { class: "badge" }, `via ${providerLabel(citation.provider)}`);
   const match = candidates.find((c) => c.url === citation.url && c.excerpt === citation.excerpt);
   if (!match) return provider;
   return [h("span", { class: "badge" }, kindLabel(match.kind)), provider,
+    match.origin ? h("span", { class: "badge" }, `source ${match.origin}`) : null,
     h("span", {}, match.published_at ? `published ${when(match.published_at)}` : "no publication date")];
 }

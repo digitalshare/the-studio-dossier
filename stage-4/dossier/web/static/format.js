@@ -69,4 +69,13 @@ export function contestedTitles(field) {
   return new Set([...names].filter(([, set]) => set.size > 1).map(([title]) => title));
 }
 
+// Stage 4: which independent sources stand behind a field's value, and since when two or
+// more have; null when the API sends no origins (an earlier stage) or the field is unknown.
+export function independenceText(field) {
+  if (!Array.isArray(field.origins) || field.origins.length === 0) return null;
+  const n = field.origins.length;
+  const sources = `${n} independent ${n === 1 ? "source" : "sources"}: ${field.origins.join(", ")}.`;
+  return field.corroborated_since ? `${sources} Corroborated since ${when(field.corroborated_since)}.` : sources;
+}
+
 export const units = (n) => `${Number(n).toLocaleString("en-US")} ${n === 1 ? "unit" : "units"}`;

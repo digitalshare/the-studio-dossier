@@ -3,8 +3,8 @@
 import { request } from "../api.js";
 import { chip, h, loading, notice, replace, safeLink } from "../dom.js";
 import {
-  EXEC_TITLES, FIELDS, contestedTitles, dataValue, kindLabel, noValueText, providerLabel, statusLabel,
-  value, when,
+  EXEC_TITLES, FIELDS, contestedTitles, dataValue, independenceText, kindLabel, noValueText,
+  providerLabel, statusLabel, value, when,
 } from "../format.js";
 import { notFound } from "./common.js";
 import { showNormalisedUrl } from "./dossier.js";
@@ -40,6 +40,7 @@ export async function renderEvidence(app, domain) {
         h("div", { class: "section-head" },
           h("h2", { id: `evidence-head-${name}` }, label),
           chip(field.status, statusLabel(field.status))),
+        independence(field),
         // The container is always there; its children are the candidates, or the empty marker.
         h("div", { class: "candidates", testid: `evidence-${name}` },
           field.candidates === undefined ? citedOnly(name, field, d)
@@ -52,7 +53,8 @@ export async function renderEvidence(app, domain) {
             },
           }))));
     }),
-    d.fields.executives ? executivesEvidence(d.fields.executives, d) : null);
+    d.fields.executives ? executivesEvidence(d.fields.executives, d) : null,
+    d.fields.investors ? investorsEvidence(d.fields.investors, d) : null);
 }
 
 // Stage 3: every executives candidate, grouped by title, in rank order within each. No
@@ -76,6 +78,30 @@ function executivesEvidence(field, d) {
     }));
 }
 
+// Stage 4: every investors candidate, grouped by name in rank order, each name marked as an
+// investor (a member) or as named by a single source. No test ids, as for executives.
+function investorsEvidence(field, d) {
+  const candidates = field.candidates || [];
+  const names = [...new Map(candidates.map((c) => [dataValue(c.value).trim(), c.selected])).entries()];
+  return h("section", { class: "card", "aria-labelledby": "evidence-head-investors" },
+    h("div", { class: "section-head" },
+      h("h2", { id: "evidence-head-investors" }, "Investors"),
+      chip(field.status, statusLabel(field.status))),
+    independence(field),
+    names.length === 0 ? h("p", { class: "muted" }, emptyText(d)) : null,
+    names.map(([name, member]) => h("div", { class: "exec-title" },
+      h("div", { class: "section-head" }, h("h3", { class: "break" }, name),
+        h("span", { class: "badge" }, member ? "Investor" : "Named by one source, not listed")),
+      h("div", { class: "candidates" }, candidates
+        .filter((c) => dataValue(c.value).trim() === name)
+        .map((c) => candidateCard(c, c.value, { dataset: { selected: String(c.selected) } }))))));
+}
+
+function independence(field) {
+  const text = independenceText(field);
+  return text ? h("p", { class: "muted independence" }, text) : null;
+}
+
 // One candidate: its value, whether it is selected, the quoted excerpt and its source.
 // ``props`` adds the six fields' test id and data attributes (executives take none).
 function candidateCard(c, shownValue, props) {
@@ -88,6 +114,7 @@ function candidateCard(c, shownValue, props) {
       safeLink(c.url, c.url, { class: "break" }),
       h("span", { class: "badge" }, kindLabel(c.kind)),
       h("span", { class: "badge" }, `via ${providerLabel(c.provider)}`),
+      c.origin ? h("span", { class: "badge" }, `source ${c.origin}`) : null,
       h("span", {}, c.published_at ? `published ${when(c.published_at)}` : "no publication date"),
       h("span", { class: "muted" }, `retrieved ${when(c.retrieved_at)}`)));
 }

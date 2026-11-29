@@ -172,6 +172,13 @@ Behaviour worth knowing:
   screen (candidates by title), and a title whose sources name different people is marked
   contested there. They carry no test ids, and `/contested` lists only the six
   fields (the screens' test ids name those six).
+- Investors (stage 4) appear as a full-width card after Executives on the dossier screen
+  (each investor with the sources naming it, and the names only one source gives, which
+  are not listed) and as a section on the evidence screen (candidates by name, each name
+  marked as an investor or not). Every field card and evidence section says which
+  independent sources stand behind its value ("2 independent sources: …", and "Corroborated
+  since …" when set), and every source shows its origin ("source wire.test"). No test ids
+  are added; `/contested` still lists only the six fields.
 - A 401 on any read or write signs the browser out and opens sign-in, coming back after
   (one place: `api.js`).
 - Against a stage-1 API (before an export/import upgrade, ruling B-21) the screens work
