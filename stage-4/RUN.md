@@ -257,10 +257,15 @@ so it answers the same after an export/import.
 - Origin, first rule that applies: First-Published-By; the original's origin when the
   Canonical URL is not the page's own (at most 3 Canonical URLs followed in a row, a fourth
   or an unserved one gives that URL's host); the company's domain for a lookalike; the
-  registrant. Nothing is held back for originals. As a page's text arrives, before anything
-  else runs, a Canonical line that needs an original books that fetch's unit ahead of the
-  build's reads not yet sent, taking units back from the lowest-ranked ones queued below
-  the page (ruling C-07; a unit no fetch uses goes back). Once the page shows candidates,
+  registrant. A read round that binds (it would leave less than 1 unit of the build's
+  budget or batch share, at the route's price) holds 1 unit back for an original in both
+  ledgers, and its lowest-ranked read that needs that unit waits; once the round's texts are
+  in and no copy took the unit, it goes back and that read starts if it still fits (ruling
+  C-08; two or more copies in one binding round may still lack units, P4-03). Otherwise
+  nothing is held. As a page's text arrives, before anything else runs, a Canonical line
+  that needs an original takes the held unit, or books its fetch's unit ahead of the build's
+  reads not yet sent, taking units back from the lowest-ranked ones queued below the page
+  (ruling C-07; a unit no fetch uses goes back). Once the page shows candidates,
   its origin is resolved beside the build's later steps (pages at the same time, a chain in
   order; each further link books ahead the same way), and the build waits for every origin
   before it ends. An original is obtained once per build: from this build's browser read of

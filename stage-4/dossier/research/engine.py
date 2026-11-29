@@ -132,6 +132,7 @@ class _Build:
         self.originals: dict[str, asyncio.Future[Lineage | None]] = {}  # header-only fetches
         self.parsed: dict[str, asyncio.Future[None]] = {}  # browser reads: done once parsed
         self.booked: set[str] = set()  # copies with a unit booked for their original
+        self.held_unit = False  # a binding round holds 1 unit back for an original (C-08)
         self.reads: list[asyncio.Future[None]] = []         # every browser read started
         self.resolving: list[asyncio.Future[None]] = []     # origins being resolved
         self.queries: set[str] = set()
@@ -291,13 +292,43 @@ class _Build:
 
     async def _read_queue(self, blind: bool = False) -> None:
         """Read the URLs due now, as many as the budget allows, in order (earlier ones
-        reserve their units first). Nothing is held back for originals: an original's fetch
-        takes units back from reads of this build that have not been sent (C-07)."""
+        reserve their units first). An original's fetch takes units back from reads of this
+        build not yet sent (C-07). When the round binds (it would leave less than 1 unit, at
+        the route's price), 1 unit is held back for an original (ruling C-08) and the
+        lowest-ranked read that needs it waits: once the round's texts are in and no copy
+        took the unit, the unit goes back and that read starts if it still fits."""
         cost = self.gw.read_cost()
         room = self._room() - (0 if self.researched else CITED_READS * cost)
         urls = self._to_read(blind)[:max(0, room) // cost]
-        self.blind_reads += sum(1 for u in urls if u not in self.cited and not self._signalled(u))
-        await asyncio.gather(*(self._start_read(url) for url in urls))
+        held = EXTRACT_COST["nimble"]  # an original's header fetch
+        waiting: list[str] = []
+        if urls and room - len(urls) * cost < held and self.gw.budget.reserve(held):
+            self.held_unit = True
+            keep = max(0, room - held) // cost
+            urls, waiting = urls[:keep], urls[keep:]
+        reads = [self._start_read(url) for url in urls]
+        try:
+            if waiting:
+                await asyncio.gather(*(self.parsed[url] for url in urls))
+                self._release_held_unit()
+                room = self._room()
+                for url in waiting:
+                    if room < cost or self.gw.out_of_time():
+                        break
+                    reads.append(self._start_read(url))
+                    room -= cost
+        finally:
+            self._release_held_unit()
+        started = urls + [u for u in waiting if u in self.read]
+        self.blind_reads += sum(1 for u in started
+                                if u not in self.cited and not self._signalled(u))
+        await asyncio.gather(*reads)
+
+    def _release_held_unit(self) -> None:
+        """The round's texts are in and no copy took the held unit: it goes back, once."""
+        if self.held_unit:
+            self.held_unit = False
+            self.gw.budget.settle(EXTRACT_COST["nimble"], charged=False)
 
     def _start_read(self, url: str) -> asyncio.Future[None]:
         """Read a page's browser text; at once, the read is known to be under way (``reading``),
@@ -342,8 +373,12 @@ class _Build:
         this build not yet sent, the lowest-ranked giving theirs up (H-03, C-07)."""
         lineage = header_meta(served).lineage
         ticket = self.gw.ticket_of(url)
-        if (needs_original(url, lineage) and ticket is not None and url not in self.booked
-                and self.gw.budget.reserve_ahead(EXTRACT_COST["nimble"], ticket)):
+        if not needs_original(url, lineage) or ticket is None or url in self.booked:
+            return
+        if self.held_unit:  # the unit the round held for an original (C-08)
+            self.held_unit = False
+            self.booked.add(url)
+        elif self.gw.budget.reserve_ahead(EXTRACT_COST["nimble"], ticket):
             self.booked.add(url)
 
     def _unbook(self, url: str) -> None:

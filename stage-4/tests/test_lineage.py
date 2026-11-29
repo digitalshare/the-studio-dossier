@@ -355,3 +355,56 @@ def test_a_url_with_no_host_is_never_a_usable_page():
     assert all(url != "https:///p" for kind, url in router.calls if kind != "search")
     assert all(usable_url(c.url) for found in result.fields.values() for c in found)
     assert "https:///p" not in result.pages
+
+
+@pytest.mark.parametrize("kernel,units", [(False, 9), (True, 3)], ids=["render-9", "kernel-3"])
+def test_c08_a_binding_round_holds_one_unit_for_an_original(kernel, units, monkeypatch):
+    """C-08: three pages sent together, the first a copy of a hidden original. The round
+    binds at the route's price, so 1 unit is held and the lowest-ranked read waits: the copy
+    takes the unit, its original is fetched (wire.test), and the waiting read no longer fits.
+    Without the hold every unit went to the reads and the origin fell back to hidden.test."""
+    pages = [copy_of("https://c1.test/a", "https://hidden.test/x"),
+             plain("https://p2.test/b"), plain("https://p3.test/c"),
+             hidden("https://hidden.test/x", "wire.test")]
+    class SlowRenders(FakeRouter):  # renders in flight together, as with a real provider
+        async def extract(self, url, provider_options=None, **kwargs):
+            if (provider_options or {}).get("render"):
+                await asyncio.sleep(0.05)
+            return await super().extract(url, provider_options, **kwargs)
+
+    router = None if kernel else SlowRenders(pages)
+    origins, budget, router = asyncio.run(_round(pages, units, monkeypatch, kernel=kernel,
+                                                 sessions=4, router=router))
+    assert origins["https://c1.test/a"] == "wire.test"
+    assert ("extract", "https://hidden.test/x") in router.calls
+    assert not loaded(router, "https://p3.test/c")
+    assert budget.spent <= units and budget.reserved == 0
+
+
+def test_c08_the_held_unit_leaves_both_ledgers_once_in_a_batch(monkeypatch):
+    """C-08 in a batch: the held unit is reserved in the build budget and the batch pool
+    together; released (no copy) or used (a copy), each ledger ends with nothing reserved
+    and the pool's count equal to what was spent."""
+    from dossier.research.pool import BudgetPool
+
+    for pages in ([plain(f"https://p{i}.test/a") for i in range(4)],
+                  [copy_of("https://c1.test/a", "https://hidden.test/x"),
+                   plain("https://p2.test/b"), plain("https://p3.test/c"),
+                   hidden("https://hidden.test/x", "wire.test")]):
+        pool = BudgetPool(9, 1)
+        _, budget, _ = read_round(pages, 80, monkeypatch, kernel=False, pool=pool)
+        assert budget.reserved == 0 and pool._used[ACME] == budget.spent <= 9  # noqa: SLF001
+
+
+def test_c08_a_later_need_cannot_take_the_held_unit_back():
+    """C-08: take-back frees only units of queued kernel reads (held under their tickets);
+    the round's held unit is not one of them."""
+    from dossier.research import BuildJob
+    from dossier.research.gateway import Budget
+
+    budget = Budget(BuildJob(domain=ACME, previous={}, record_spend=lambda u: None), 4)
+    assert budget.reserve(1)                      # the held unit
+    assert budget.reserve(1, ticket=5)            # a queued kernel read
+    budget.queue(5, asyncio.Event())
+    budget.take_back(1, lambda: False)            # an earlier need takes all it can
+    assert budget.reserved == 1                   # only the queued read's unit went
