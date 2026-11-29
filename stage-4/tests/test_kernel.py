@@ -291,3 +291,102 @@ def test_a_timed_out_kernel_read_keeps_its_place_in_the_budget(kernel_env, monke
     assert spent <= 80
     read = {u for k, u in router.calls if k in ("kernel", "render")}
     assert pages[0]["url"] in read  # the highest-ranked page is read whatever the route
+
+
+def test_a_free_session_is_used_whatever_the_time(kernel_env, monkeypatch):
+    """B1: the 8.8 s arithmetic bounds only queued reads; past it, against live providers, a
+    free session still serves every read (none goes to a 3-unit render)."""
+    import dossier.research.gateway as gateway
+    monkeypatch.setattr(gateway, "FAST_CUTOFF", -100.0)  # long past the fast cut-off
+    router = KernelRouter(FULL)
+    _, spent = run_engine(router)  # NIMBLE_BASE_URL unset: the live regime
+    assert calls(router, "render") == [] and len(calls(router, "kernel")) == len(FULL)
+    assert spent == len(calls(router, "search")) + 25 + len(FULL)
+
+
+def read_in_priority_order(n_pages, units, load, expected, cutoff=None):
+    """N1 probe: ``n_pages`` reads started together in priority order through a real pool
+    whose loads take ``load`` s while ``expected`` s is what it measured before, on a budget
+    of ``units``. Returns one letter per page: K kernel, n render, - not read."""
+    import time as _time
+
+    import dossier.research.gateway as gateway
+    from dossier.research import BuildJob
+    from dossier.research.gateway import Budget, CallFailed, Gateway
+    from dossier.research.kernel import KernelPool
+
+    urls = [f"https://acme-robotics.test/p{i:02d}" for i in range(n_pages)]
+    router = KernelRouter([_page(u, "Acme Robotics was founded in 2014.") for u in urls],
+                          slow=load)
+    saved = gateway.FAST_CUTOFF
+    if cutoff is not None:
+        gateway.FAST_CUTOFF = cutoff
+
+    async def body():
+        job = BuildJob(domain="acme-robotics.test", previous={}, record_spend=lambda u: None)
+        pool = KernelPool(router)
+        pool._load_times.extend([expected] * 5)  # noqa: SLF001 - what it measured before
+        gw = Gateway(router, job, _time.monotonic() + 300, 30.0, False, False,
+                     asyncio.Semaphore(64), kernel=pool)
+        gw.budget = Budget(job, units)
+
+        async def one(url):
+            try:
+                await gw.read_page(url)
+            except CallFailed:
+                pass
+        await asyncio.gather(*(one(u) for u in urls))
+        return gw.budget.spent
+    try:
+        spent = asyncio.run(body())
+    finally:
+        gateway.FAST_CUTOFF = saved
+    kernel = {u for k, u in router.calls if k == "kernel"}
+    render = {u for k, u in router.calls if k == "render"}
+    return "".join("K" if u in kernel else "n" if u in render else "-" for u in urls), spent
+
+
+def _in_priority_order(pattern):
+    """No page is left unread while a lower-priority page was rendered."""
+    return all("n" not in pattern[i + 1:] for i, c in enumerate(pattern) if c == "-")
+
+
+@pytest.mark.parametrize("units", [24, 30])
+def test_a_slow_kernel_never_lets_a_lower_priority_render_take_a_pages_budget(units):
+    """B2/N1 (the supervisor's probe, at half its times: 0.75 s loads against 0.35 s
+    measured, a 4.4 s cut-off): a timed-out read's render keeps its turn."""
+    pattern, spent = read_in_priority_order(24, units, load=0.75, expected=0.35, cutoff=4.4)
+    assert _in_priority_order(pattern), pattern
+    assert spent <= units
+
+
+def test_waiters_retry_when_the_pause_after_a_429_ends():
+    """If the last session ends during the 1.1 s pause after a 429, the reads waiting for one
+    open a new session once the pause is over, rather than waiting out their limit."""
+    from dossier.research.kernel import KernelPool
+
+    class Vendor:
+        def __init__(self):
+            self.opens = 0
+
+        async def open_browser(self, provider):
+            self.opens += 1
+            if self.opens == 2:
+                raise RuntimeError("HTTP 429: too many open sessions")
+            return object()
+
+    async def body():
+        pool = KernelPool(Vendor())
+        first = await pool.acquire(0.1)
+        try:
+            await pool.acquire(0.1)  # this open is refused with a 429: the pause starts
+        except Exception:  # noqa: BLE001 - KernelUnavailable: that read renders instead
+            pass
+        waiting = asyncio.ensure_future(pool.acquire(5.0))  # queued: no open during the pause
+        await asyncio.sleep(0.1)
+        pool.give_back(first, healthy=False)  # the only session ends during the pause
+        started = asyncio.get_running_loop().time()
+        await asyncio.wait_for(waiting, 3.0)
+        return asyncio.get_running_loop().time() - started
+    took = asyncio.run(body())
+    assert took < 1.5

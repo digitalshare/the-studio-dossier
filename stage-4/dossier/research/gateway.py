@@ -47,6 +47,7 @@ MIN_CALL_SECONDS = 30.0    # no call starts with less than this left (ruling A-0
 RESEARCH_SECONDS = 240.0   # how long a research run is waited for (live runs take minutes)
 FAST_ANSWER = 1.0          # ruling R-04: while every answer arrives within this, the build
 FAST_CUTOFF = 8.8          # starts no call or attempt after this many seconds
+LIVE_QUEUE_WAIT = 10.0     # seconds a read may wait for a kernel session against live providers
 RENDER_FALLBACK = 1.0      # seconds, beyond this build's typical answer time, that a read
                            # giving up on kernel keeps for its render and the page's reading
 MAX_STATUS_RECHECKS = 30   # refused or unreadable status checks of one run before giving up
@@ -77,26 +78,93 @@ class Hit:
 
 
 class Budget:
+    """A build's units: reserved before a call starts, charged once its cost is known.
+
+    Page reads keep their priority order, given by their tickets (N1). A kernel read that
+    may still fall back claims the 2 further units its render would need; a render waiting
+    for units is a request for its whole cost. A render may reserve only what the claims
+    and requests of earlier tickets leave, and a kernel read only what their requests
+    leave, so a lower-priority page never takes the budget a higher-priority page's render
+    needs. A request waits while earlier tickets are open or later reads still hold units
+    that may come free. Calls that are not page reads ignore all this."""
+
     def __init__(self, job: BuildJob, units: int = BUDGET_UNITS) -> None:
         self._job = job
         self._units = units
         self.reserved = 0
         self.spent = 0
+        self._claims: dict[int, int] = {}    # read ticket -> units its render may still need
+        self._requests: dict[int, int] = {}  # read ticket -> units its waiting render needs
+        self._held: dict[int, int] = {}      # read ticket -> units it has reserved
+        self._changed: asyncio.Event | None = None
 
-    def reserve(self, cost: int) -> bool:
-        if self.spent + self.reserved + cost > self._units:
+    def reserve(self, cost: int, ticket: int | None = None, render: bool = False) -> bool:
+        """Reserve ``cost``; for a page read's ``ticket``, only within what earlier tickets
+        leave (their requests, and for a render also their claims). A kernel read's unit
+        is held under its ticket until settled with it."""
+        ahead = 0 if ticket is None else self._ahead(ticket, render)
+        if self.spent + self.reserved + cost + ahead > self._units:
             return False
         self.reserved += cost
+        if ticket is not None and not render:
+            self._held[ticket] = self._held.get(ticket, 0) + cost
         return True
 
-    def settle(self, cost: int, charged: bool) -> None:
+    def settle(self, cost: int, charged: bool, ticket: int | None = None) -> None:
         self.reserved -= cost
+        if ticket is not None:
+            left = self._held.get(ticket, 0) - cost
+            if left > 0:
+                self._held[ticket] = left
+            else:
+                self._held.pop(ticket, None)
         if charged:
             self.spent += cost
             self._job.record_spend(cost)
+        self._notify()
 
     def can_afford(self, cost: int) -> bool:
         return self.spent + self.reserved + cost <= self._units
+
+    def claim(self, ticket: int, units: int) -> None:
+        self._claims[ticket] = units
+
+    def unclaim(self, ticket: int) -> None:
+        if self._claims.pop(ticket, None) is not None:
+            self._notify()
+
+    async def reserve_render(self, cost: int, ticket: int, stop: Callable[[], bool]) -> bool:
+        """Reserve a render's ``cost`` for read ``ticket`` in its turn (see the class);
+        False when the units will not be there, or ``stop()`` says no call may start any
+        more."""
+        self._requests[ticket] = cost
+        try:
+            while True:
+                if self.reserve(cost, ticket, render=True):
+                    return True
+                if stop() or not (self._ahead(ticket, True) or any(
+                        units for t, units in self._held.items() if t > ticket)):
+                    return False
+                if self._changed is None:
+                    self._changed = asyncio.Event()
+                try:
+                    await asyncio.wait_for(self._changed.wait(), 0.5)
+                except asyncio.TimeoutError:
+                    pass
+        finally:
+            del self._requests[ticket]
+            self._notify()
+
+    def _ahead(self, ticket: int, render: bool) -> int:
+        ahead = sum(units for t, units in self._requests.items() if t < ticket)
+        if render:
+            ahead += sum(units for t, units in self._claims.items() if t < ticket)
+        return ahead
+
+    def _notify(self) -> None:
+        if self._changed is not None:
+            self._changed.set()
+            self._changed = None
 
 
 class Gateway:
@@ -118,6 +186,8 @@ class Gateway:
         # second, the build stops starting calls at FAST_CUTOFF (spec §8's 10 s bound);
         # otherwise ruling A-09's slow-provider timing applies.
         self._fast = not live
+        self._live = live
+        self._tickets = 0  # page reads started, in order
         self._refused: dict[tuple[str, str], int] = {}  # method -> calls refused throughout
         self._answered: set[tuple[str, str]] = set()     # methods with an answered call
         self._answer_times: list[float] = []             # seconds each answer took
@@ -276,47 +346,59 @@ class Gateway:
         """Units one page's browser text is expected to cost now."""
         return KERNEL_COST if self._kernel is not None and self._kernel.usable() else RENDER_COST
 
-    async def read_page(self, url: str, rounds_after: int = 0) -> tuple[str | None, str]:
+    async def read_page(self, url: str) -> tuple[str | None, str]:
         """A page's browser text and the provider that served it. A kernel session is
         preferred whenever one can serve the page in time (ruling R3-1); otherwise, or when
         the session fails or its text does not look like a page's, a Nimble render. None
         when the page does not exist (an error status from kernel: no text, no version, no
-        charge). Raises CallFailed when no reader answered. ``rounds_after``: the rounds of
-        calls the build still makes after this read, which a wait for kernel leaves time for."""
-        text, held = await self._kernel_read(url, rounds_after)
-        if text is _MISSING:
-            return None, "kernel"
-        if text is not None:
-            return text, "kernel"
-        if held:
-            # The kernel unit is still reserved: top it up to a render's cost, so the page
-            # keeps its place in the budget ahead of later, lower-priority reads (N1).
-            if not self.budget.reserve(RENDER_COST - KERNEL_COST):
-                self.budget.settle(KERNEL_COST, charged=False)
-            else:
-                return await self.extract(url, render=True, reserved=True), "nimble"
-        return await self.extract(url, render=True), "nimble"
+        charge). Raises CallFailed when no reader answered."""
+        self._tickets += 1
+        ticket = self._tickets  # read order: earlier reads are the higher-priority pages
+        try:
+            text, held = await self._kernel_read(url, ticket)
+            if text is _MISSING:
+                return None, "kernel"
+            if text is not None:
+                return text, "kernel"
+            # A render, in the page's turn (N1): the kernel unit and claim give way to a
+            # request for the render's whole cost, which no lower-priority read can pass.
+            # Nothing is awaited between them, so no other read takes the units meanwhile.
+            if held:
+                self.budget.settle(held, charged=False, ticket=ticket)
+            self.budget.unclaim(ticket)
+            if not await self.budget.reserve_render(RENDER_COST, ticket, self.out_of_time):
+                raise CallFailed(f"render {url}: no budget left")
+            return await self.extract(url, render=True, reserved=True), "nimble"
+        finally:
+            self.budget.unclaim(ticket)
 
-    async def _kernel_read(self, url: str, rounds_after: int) -> tuple[Any, bool]:
+    async def _kernel_read(self, url: str, ticket: int) -> tuple[Any, int]:
         """The page's kernel text, ``_MISSING`` for a page that does not exist, or None to
-        read it another way; and whether its kernel unit is still reserved (for the caller
-        to keep for a render). The unit is reserved before waiting for a session (so later,
-        cheaper reads cannot take it) and charged once a page was served."""
+        read it another way; and the units still reserved for it (for the caller to keep
+        for a render).
+
+        A free session (idle, or one that may be opened) is always used. With none free the
+        read joins the queue only when its expected wait fits ``_queue_wait_limit``. Its
+        unit is reserved before it waits or loads, and charged once a page was served; the
+        2 further units a fallback render would need are claimed meanwhile (see Budget)."""
         pool = self._kernel
         if pool is None or not pool.usable() or self.out_of_time():
-            return None, False
-        if (pool.expected_wait(self._kernel_load_time()) > self._kernel_wait_limit(rounds_after)
-                or not self.budget.reserve(KERNEL_COST)):
-            return None, False
+            return None, 0
+        if not pool.has_free_session() and (
+                pool.expected_wait(self._kernel_load_time()) > self._queue_wait_limit()):
+            return None, 0
+        if not self.budget.reserve(KERNEL_COST, ticket):
+            return None, 0
+        self.budget.claim(ticket, RENDER_COST - KERNEL_COST)
         load = {"charged": False}
         keep = False
         try:
-            value = await self._kernel_attempts(pool, url, load, rounds_after)
+            value = await self._kernel_attempts(pool, url, load, ticket)
             keep = value is None and not load["charged"]
-            return value, keep
+            return value, KERNEL_COST if keep else 0
         finally:
             if not load["charged"] and not keep:
-                self.budget.settle(KERNEL_COST, charged=False)
+                self.budget.settle(KERNEL_COST, charged=False, ticket=ticket)
 
     def _kernel_load_time(self) -> float:
         """How long one kernel load is expected to take: the pool's recent loads, or before
@@ -324,24 +406,28 @@ class Gateway:
         assert self._kernel is not None
         return self._kernel.load_time(self.median_answer() or 0.5)
 
-    def _kernel_wait_limit(self, rounds_after: int) -> float:
-        """Seconds a page read may wait for a kernel session: the wait must leave time to
-        load the page, for a render if the wait runs out (``RENDER_FALLBACK`` beyond this
-        build's median answer time) and for the ``rounds_after`` rounds of calls that
-        follow, all before the fast regime's cut-off (R-04), whichever regime the build is
-        in: a queue for kernel never makes a build longer than the 10 s bound allows, even
-        once a slow answer under load has ended the fast regime. Within that, waiting is
-        preferred to a render, which costs three times as much (S3-KQ)."""
-        left = min(FAST_CUTOFF - self.elapsed(), self.remaining() - MIN_CALL_SECONDS)
-        answer = self.median_answer()
-        return left - RENDER_FALLBACK - (1 + rounds_after) * answer - self._kernel_load_time()
+    def _queue_wait_limit(self) -> float:
+        """Seconds a read with no free session may wait in the kernel queue (S3-KQ).
+
+        Against Nimble's live endpoint, a bounded wait (``LIVE_QUEUE_WAIT``, and never past
+        the engine's last call). Otherwise the wait must leave time to load the page, and
+        for a render if the wait runs out (``RENDER_FALLBACK`` beyond this build's median
+        answer time), before the fast regime's cut-off (R-04), whichever regime the build
+        is in: a queue for kernel never makes such a build longer than the 10 s bound
+        allows, even once a slow answer under load has ended the fast regime. Within that,
+        waiting is preferred to a render, which costs three times as much."""
+        last_call = self.remaining() - MIN_CALL_SECONDS
+        if self._live:
+            return min(LIVE_QUEUE_WAIT, last_call)
+        left = min(FAST_CUTOFF - self.elapsed(), last_call)
+        return left - RENDER_FALLBACK - self.median_answer() - self._kernel_load_time()
 
     async def _kernel_attempts(self, pool: KernelPool, url: str, load: dict[str, bool],
-                               rounds_after: int) -> Any:
+                               ticket: int) -> Any:
         """Text, ``_MISSING`` or None; ``load["charged"]`` once a served load is charged."""
         for _ in range(MAX_SESSIONS + 1):  # past every stale session to a fresh one
             try:
-                handle = await pool.acquire(self._kernel_wait_limit(rounds_after))
+                handle = await pool.acquire(max(0.0, self._queue_wait_limit()))
             except KernelUnavailable as exc:
                 log.info("%s: %s", url, exc)
                 return None
@@ -358,7 +444,7 @@ class Gateway:
                     if status is not None and status >= 400:
                         healthy = True  # refused or failing for kernel: try a render (N4)
                         return None
-                    self.budget.settle(KERNEL_COST, charged=True)  # a page was served
+                    self.budget.settle(KERNEL_COST, charged=True, ticket=ticket)  # served
                     load["charged"] = True
                     text = await asyncio.wait_for(pool.read(handle), LOAD_TIMEOUT + 5)
                 healthy = True

@@ -231,16 +231,24 @@ open (the pool rests 30 s, or 1.1 s after a 429 "too many sessions"; with sessio
 429 only stops new opens for 1.1 s while they keep serving), a session is gone (the read
 tries past every stale session to a fresh one first), the session's text does not look like
 a page's (empty, one long line with no line breaks, header lines merged or not ended by a
-blank line), kernel answers the load with an error status other than 404/410, or the wait
-for a session would not fit the build's time. That limit is by time, not queue length: a
-read waits while its expected wait (reads ahead, 4 at a time, at the pool's median load
-time) still leaves time to load the page, to render it if the wait runs out (1 s beyond the
-build's median answer time), and for the rounds of calls the build makes after it, all
-before the 8.8 s cut-off of ruling R-04, in either regime. So a burst of builds is served
-by kernel as far as kernel can serve it in time, and only the rest goes to render (S3-KQ).
-A kernel read's unit is reserved before it waits for a session, so cheaper-planned reads
-keep their budget; if it falls back to render, the reservation is topped up to the render's
-3 units rather than released, so later, lower-priority reads cannot take its place (N1). It
+blank line), kernel answers the load with an error status other than 404/410, or no
+session is free and the wait for one would not fit. A free session (idle, or room to open
+one) is always used. A read with none free queues only while its expected wait (reads
+ahead, 4 at a time, at the pool's median load time) fits: against Nimble's live endpoint a
+bounded 10 s; otherwise it must leave time to load the page and to render it if the wait
+runs out (1 s beyond the build's median answer time), all before the 8.8 s cut-off of
+ruling R-04, in either regime. So a burst of builds is served by kernel as far as kernel
+can serve it in time, and only the rest goes to render (S3-KQ).
+
+Page reads keep their priority order in the budget (N1; `gateway.Budget`). Each read takes
+a ticket in reading order. A kernel read reserves its unit and claims the 2 further units
+its fallback render would need; a render waiting for units is a request for all 3. A
+render may reserve only what the claims and requests of earlier tickets leave, and a
+kernel read only what their requests leave; a request waits while earlier tickets are open
+or later reads still hold units that may come free. So a timed-out read's render keeps its
+turn: no lower-priority page is rendered with the units it needs. Once kernel serves a
+page, its unit is charged and its claim ends. When the last session ends during the 1.1 s
+pause after a 429, the reads waiting for one are woken when the pause ends. A read
 is charged once a page was served (even if reading its text then fails). A page kernel
 answers with 404 or 410 is no page: no text, no version, no charge. Every exit of a read,
 cancellation included, gives its session back or retires it, and a build that runs out of

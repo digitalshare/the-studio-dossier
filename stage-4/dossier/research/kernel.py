@@ -5,9 +5,9 @@ At most ``MAX_SESSIONS`` sessions are open across the whole service (stage 2, br
 vendors). Each loads one page at a time; a read waits for a free session, or opens one
 while fewer are open. The gateway falls back to a Nimble render when the pool can't serve
 a read: kernel is not configured, an open was refused (the pool then rests for
-``OPEN_COOLDOWN``), a session died, the text does not look like a page's text, or the
-expected wait for a session would not leave the build time to load the page before it
-stops starting calls (the gateway's wait limit). A burst of builds therefore queues for
+``OPEN_COOLDOWN``), a session died, the text does not look like a page's text, or no
+session is free and the expected wait for one does not fit the gateway's queue limit. A
+free session is always used. A burst of builds therefore queues for
 kernel as long as kernel can serve it in time, and only the reads it could not serve in
 time go to render (S3-KQ).
 """
@@ -55,6 +55,10 @@ class KernelPool:
 
     def usable(self) -> bool:
         return time.monotonic() >= self._rest_until
+
+    def has_free_session(self) -> bool:
+        """An idle session, or room to open one now."""
+        return bool(self._idle) or self._can_open()
 
     def load_time(self, unmeasured: float) -> float:
         """The median time of the pool's recent loads; ``unmeasured`` before any."""
@@ -137,9 +141,16 @@ class KernelPool:
         if self._open > 0:
             if busy:
                 self._no_open_until = time.monotonic() + BUSY_COOLDOWN
+                # Waiters re-check when the pause ends: a session that ended meanwhile
+                # left room to open one, which nothing else would tell them.
+                asyncio.get_running_loop().call_later(BUSY_COOLDOWN, self._pause_ended)
             return
         self._rest_until = time.monotonic() + (BUSY_COOLDOWN if busy else OPEN_COOLDOWN)
         self._wake_all()
+
+    def _pause_ended(self) -> None:
+        for _ in range(max(0, MAX_SESSIONS - self._open)):
+            self._wake_one(None)
 
     def give_back(self, handle: Any, healthy: bool, took: float | None = None) -> None:
         """Return a session after one load; an unhealthy one is released and not reused."""
