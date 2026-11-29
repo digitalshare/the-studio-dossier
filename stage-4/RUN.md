@@ -1,8 +1,10 @@
-# Dossier — stage 3
+# Dossier — stage 4
 
 An HTTP service that researches companies by web domain and keeps a dossier of six fields,
 each with every candidate value its evidence supports and the one a fixed rule selects
-(specs `stage-1.md` and `stage-2.md`).
+(specs `stage-1.md` and `stage-2.md`), their change over time with executives
+(`stage-3.md`), and which independent sources stand behind each value, with investors
+(`stage-4.md`).
 
 ## Build and start
 
@@ -104,6 +106,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/research/__init__.py` | The engine interface (`ResearchEngine`, `BuildJob`) and result types |
 | `dossier/research/support.py` | Appendix A: sentences, formats, and when an excerpt supports a value |
 | `dossier/research/pages.py` | Page texts: header vs prose, which sentences of a cut snippet are whole |
+| `dossier/research/lineage.py` | Stage 4: lineage header values, the kind rule, lookalikes, origins (rules 1-4) |
 | `dossier/research/evidence.py` | Supported excerpts gathered by a build, as candidates (one per page and value), and the default page kind |
 | `dossier/research/selection.py` | The selection rule (authority, recency, URL, provider, value) and known / contested / unknown |
 | `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries, timing rules |
@@ -206,6 +209,45 @@ so it answers the same after an export/import.
   (ruling C-01, gap S3-UPG): each dossier becomes one ready build at its `researched_at`
   with the exported candidates (`true_from` from `published_at`), one `initial` entry per
   valued field, and an empty feed.
+
+## Independent sources and investors (stage 4)
+
+- Lineage (`research/lineage.py`): `Registrant`, `Canonical` and `First-Published-By` are
+  read from a served page's header lines only, first line of each name, valid values only
+  (H-01: a domain normalised as §4 and a valid host; a Canonical an absolute http(s) URL
+  with a valid host, compared with the page's URL as written). With no valid Registrant
+  line a page's registrant is its URL's host.
+- Kind: `own` only when the registrant is the company's domain (with no Kind line, the
+  URL's host must be too, H-02); any other page that is or would be `own` is `aggregator`.
+  A lookalike states `Kind: own` with a valid Registrant other than its own host.
+- Origin, first rule that applies: First-Published-By; the original's origin when the
+  Canonical URL is not the page's own (at most 3 Canonical URLs followed in a row, a fourth
+  or an unserved one gives that URL's host); the company's domain for a lookalike; the
+  registrant. A build resolves origins right after reading a page that holds candidates,
+  before later reads reserve units. An original it did not read itself is fetched once per
+  build with a plain Nimble extract (1 unit; Tavily's, 2 units, only when Nimble refuses
+  throughout), shared by every page that needs it, and is not evidence (H-03, H-04). If no
+  provider can serve it in budget and time, its host stands in (logged).
+- Each candidate shows `origin`; each field `origins` (the distinct origins behind the
+  selected value: its candidates, or every member's for executives and investors),
+  `corroborated` (two or more, for every member) and `corroborated_since`, computed from
+  the kept builds (`timeline.corroborated_since`): the earliest ready build after which the
+  value (each member, from the build after which it last became one) had two or more
+  standing origins, gathered by any ready build since; for several members the latest of
+  their first qualifying builds (H-05). `as_of` uses the builds up to then; imported
+  candidates count at their build's time, and with no recorded origin take their URL's host
+  (H-14).
+- Investors: Appendix A rules 1-4 with the phrases investor, investors, led by, backed by,
+  participated (`support.investor_names`); the company's name and the phrases separate the
+  words; a run of two or more capitalised words ending Ventures, Capital, Partners, Fund,
+  Investments, Holdings or Equity is a name, and with an amount in the sentence so is the
+  run right after "led by " or "backed by ". One candidate per page and name. A name is a
+  member when a candidate of it is on an `own` or `filing` page or its candidates have two
+  or more origins (`selection.investors_view`); the value is the members' names in code
+  point order, `known` exactly when there is one. History is typed by name (H-06: a removed
+  name makes a `change`), and a build numbers its feed entries with investors last.
+- The investor phrases are snippet signals, and "investors" joins the one combined search;
+  investors get no aimed search of their own.
 
 ## Research
 

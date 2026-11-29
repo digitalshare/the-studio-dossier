@@ -13,7 +13,8 @@ import pytest
 from dossier.research import Candidate, ResearchResult
 from dossier.research.evidence import Evidence
 from dossier.clock import parse_rfc3339
-from dossier.research.pages import page_meta, page_sentences, visible_text
+from dossier.research.lineage import url_host
+from dossier.research.pages import PageMeta, page_meta, page_sentences, visible_text
 from dossier.research.selection import rank, view
 from dossier.research.support import Company
 
@@ -21,7 +22,8 @@ from test_api import ACME, Api, FIXTURE, NOW
 
 
 def cand(value, url="https://a.test/x", provider="nimble", kind="own", published=None):
-    return Candidate(value, url, f"{value} sentence.", provider, kind, published)
+    return Candidate(value, url, f"{value} sentence.", provider, kind, published,
+                     origin=url_host(url))
 
 
 def test_authority_first_whatever_the_dates():
@@ -61,9 +63,9 @@ def test_status_and_citations():
 
 def test_page_kind_and_published_come_from_the_header_only():
     text = "Kind: filing\nPublished: 2026-02-20T00:00:00Z\nKind: news\n\nKind: own here."
-    assert page_meta(text) == ("filing", "2026-02-20T00:00:00Z", "2026-02-20")
-    assert page_meta("Kind: News\nPublished: 2026-02-20\n\nx") == (None, None, None)
-    assert page_meta("Prose only. Kind: filing.") == (None, None, None)
+    assert page_meta(text)[:3] == ("filing", "2026-02-20T00:00:00Z", "2026-02-20")
+    assert page_meta("Kind: News\nPublished: 2026-02-20\n\nx")[:3] == (None, None, None)
+    assert page_meta("Prose only. Kind: filing.")[:3] == (None, None, None)
     evidence = Evidence(Company("acme.test"))
     assert evidence.default_kind("https://www.acme.test/a") == "own"
     assert evidence.default_kind("https://ACME.test./a") == "own"
@@ -75,7 +77,7 @@ def test_one_candidate_per_page_and_value():
     evidence = Evidence(Company("acme-robotics.test"))
     evidence.add_page("https://acme-robotics.test/a", "nimble", [
         "Acme Robotics was founded in 2014.", "Acme Robotics was established in 2014.",
-        "Acme Robotics was incorporated in 2015."], ("own", None, None))
+        "Acme Robotics was incorporated in 2015."], PageMeta("own"))
     found = evidence.candidates()["founded_year"]
     assert sorted(c.value for c in found) == [2014, 2015]
     assert {c.excerpt for c in found if c.value == 2014} == {"Acme Robotics was founded in 2014."}
@@ -116,7 +118,7 @@ def test_import_of_a_stage1_export_derives_candidates_from_citations():
             "value": "Dana Ruiz", "url": "https://acme-robotics.test/about",
             "excerpt": "Dana Ruiz is the CEO of Acme Robotics.", "provider": "nimble",
             "kind": None, "published_at": None, "retrieved_at": NOW, "true_from": None,
-            "learned_at": NOW, "selected": True}]
+            "learned_at": NOW, "origin": "acme-robotics.test", "selected": True}]
         assert g["fields"]["hq_city"]["candidates"] == []
     asyncio.run(body())
 
@@ -223,7 +225,7 @@ def test_only_sentences_both_texts_share_make_candidates():
               "Acme Robotics is led by [Dana Ruiz](https://x.test/d), its CEO.")
     sentences, meta = page_sentences(served)
     assert sentences == ["Acme Robotics was founded in 2014."]
-    assert meta == ("news", "2025-01-02T00:00:00Z", "2025-01-02")
+    assert meta[:3] == ("news", "2025-01-02T00:00:00Z", "2025-01-02")
 
 
 @pytest.mark.parametrize("text", [

@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import re
+from typing import NamedTuple
 
 from dossier.clock import parse_date, parse_rfc3339, utc_date
 from dossier.research import KINDS
+from dossier.research.lineage import Lineage, valid_canonical, valid_domain
 from dossier.research.support import collapse, split_line, split_prose
 
 # Header names this service knows; a leading line naming one is never cited, even in a
@@ -58,29 +60,49 @@ def header_lines(text: str) -> list[tuple[str, str]]:
     return pairs
 
 
-PageMeta = tuple[str | None, str | None, str | None]  # kind, published_at, true_from
+class PageMeta(NamedTuple):
+    """What a page's header says: its kind, publication time and true_from (stage 3), and
+    its lineage values (stage 4). Each is None when absent or invalid."""
+    kind: str | None = None
+    published: str | None = None
+    true_from: str | None = None
+    registrant: str | None = None
+    canonical: str | None = None
+    first_published_by: str | None = None
+
+    @property
+    def lineage(self) -> Lineage:
+        return Lineage(self.kind, self.registrant, self.canonical, self.first_published_by)
 
 
 def page_meta(text: str) -> PageMeta:
-    """The page's ``Kind`` (one of the four kinds, exactly), ``Published`` (an RFC 3339
-    timestamp, as written) and ``true_from`` from its header lines; the first line of each
-    name counts, and a missing or invalid value is None (ruling B-11).
-
-    ``true_from`` (stage 3) is the ``Effective`` date when it is a valid YYYY-MM-DD date,
-    else the UTC date of the valid ``Published`` time, else None."""
-    kind = published = effective = None
+    """The page's header values; the first line of each name counts, and a missing or
+    invalid value is None (rulings B-11, H-01): ``Kind`` (one of the four kinds, exactly),
+    ``Published`` (an RFC 3339 timestamp, as written), ``true_from`` (stage 3: the
+    ``Effective`` date when it is a valid YYYY-MM-DD date, else the UTC date of the valid
+    ``Published`` time), and the lineage lines (``lineage.py``)."""
+    values: dict[str, str | None] = {}
     seen: set[str] = set()
     for name, value in header_lines(text):
         if name in seen:
             continue
         seen.add(name)
-        if name == "Kind" and value in KINDS:
-            kind = value
-        elif name == "Published" and parse_rfc3339(value) is not None:
-            published = value
-        elif name == "Effective" and parse_date(value) is not None:
-            effective = value
-    return kind, published, effective or utc_date(published)
+        if name == "Kind":
+            values["kind"] = value if value in KINDS else None
+        elif name == "Published":
+            values["published"] = value if parse_rfc3339(value) is not None else None
+        elif name == "Effective":
+            values["effective"] = value if parse_date(value) is not None else None
+        elif name == "Registrant":
+            values["registrant"] = valid_domain(value)
+        elif name == "Canonical":
+            values["canonical"] = valid_canonical(value)
+        elif name == "First-Published-By":
+            values["first_published_by"] = valid_domain(value)
+    published = values.get("published")
+    return PageMeta(values.get("kind"), published, values.get("effective") or utc_date(published),
+                    values.get("registrant"), values.get("canonical"),
+                    values.get("first_published_by"))
 
 
 def looks_like_header(line: str) -> bool:

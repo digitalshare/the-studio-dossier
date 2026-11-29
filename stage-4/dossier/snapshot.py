@@ -25,8 +25,10 @@ from typing import Any
 from dossier.clock import format_rfc3339, parse_date, parse_rfc3339, utc_date
 from dossier.domains import is_valid_host
 from dossier.errors import invalid
+from dossier.domains import normalise_domain
 from dossier.research import (ALL_FIELDS, EXEC_TITLES, EXECUTIVES, FIELD_NAMES, INTEGER_FIELDS,
-                              KINDS, PROVIDERS, Candidate, Candidates, Pages)
+                              INVESTORS, KINDS, PROVIDERS, Candidate, Candidates, Pages)
+from dossier.research.lineage import url_host
 from dossier.research.selection import field_view, rank
 from dossier.research.support import HEADCOUNT_RANGES
 from dossier.store import Dossier, State, StoredResponse, User
@@ -47,7 +49,8 @@ def _candidate_json(candidate: Candidate) -> dict[str, Any]:
     return {**({"title": candidate.title} if candidate.title else {}),
             "value": candidate.value, "url": candidate.url, "excerpt": candidate.excerpt,
             "provider": candidate.provider, "kind": candidate.kind,
-            "published_at": candidate.published_at, "true_from": candidate.true_from}
+            "published_at": candidate.published_at, "true_from": candidate.true_from,
+            "origin": candidate.origin}
 
 
 def _fields_json(fields: Candidates) -> dict[str, Any]:
@@ -172,6 +175,12 @@ def _selected(name: str, value: Any) -> Any:
     for executives a list of {title, name} in title order, each title once."""
     if value is None:
         return None
+    if name == INVESTORS:
+        _check(isinstance(value, list) and value and all(_is_str(n) for n in value)
+               and value == sorted(set(value)), "investors value must be sorted names")
+        for investor in value:
+            _value(INVESTORS, investor)
+        return value
     if name != EXECUTIVES:
         return _value(name, value)
     _check(isinstance(value, list) and value, "executives value must be a non-empty list")
@@ -206,9 +215,14 @@ def _candidate(name: str, c: Any, stage3: bool) -> Candidate:
     # A stage-2 candidate's true_from follows from its page's Published time (C-01).
     true_from = (_date_or_none(c.get("true_from"), "candidate true_from") if stage3
                  else utc_date(published))
+    # Stage 4: its origin as exported; an export that records none gives its URL's host
+    # (ruling H-14).
+    origin = c.get("origin")
+    _check(origin is None or (_is_str(origin) and normalise_domain(origin) == origin),
+           "candidate origin")
     return Candidate(value=_value("ceo" if title else name, c.get("value")), url=url,
                      excerpt=excerpt, provider=provider, kind=kind, published_at=published,
-                     true_from=true_from, title=title)
+                     true_from=true_from, title=title, origin=origin or url_host(url))
 
 
 def _candidates(name: str, raw: Any, stage3: bool) -> tuple[Candidate, ...]:
@@ -230,7 +244,7 @@ def _candidates(name: str, raw: Any, stage3: bool) -> tuple[Candidate, ...]:
         if url not in urls:
             urls.add(url)
             found.append(Candidate(value=value, url=url, excerpt=excerpt, provider=provider,
-                                   kind=None, published_at=None))
+                                   kind=None, published_at=None, origin=url_host(url)))
     return tuple(found)
 
 
@@ -320,7 +334,10 @@ def _stage3_dossier(raw: dict[str, Any]) -> Dossier:
            "researched_at must be the last ready build's time")
     dossier.fields = ready[-1].fields if ready else {}
     history = raw.get("history")
-    _check(isinstance(history, dict) and set(history) == set(ALL_FIELDS), "history")
+    # A stage-3 export has no investors (stage 4, Upgrades): no history entry for them.
+    _check(isinstance(history, dict) and set(history) in (
+        set(ALL_FIELDS), set(ALL_FIELDS) - {INVESTORS}), "history")
+    history = {INVESTORS: [], **history}
     seqs = {b.seq for b in dossier.builds}
     for name in ALL_FIELDS:
         entries = history[name]
@@ -338,7 +355,7 @@ def _stage3_dossier(raw: dict[str, Any]) -> Dossier:
     first_seen = raw.get("first_seen")
     _check(isinstance(first_seen, list), "first_seen")
     for f in first_seen:
-        _check(isinstance(f, dict) and f.get("field") in (*FIELD_NAMES, *EXEC_TITLES)
+        _check(isinstance(f, dict) and f.get("field") in (*FIELD_NAMES, *EXEC_TITLES, INVESTORS)
                and _is_str(f.get("url")) and f.get("provider") in PROVIDERS
                and (_is_str(f.get("value")) or _is_int(f.get("value"))), "first_seen entry")
         dossier.first_seen[(f["field"], f["value"], f["url"], f["provider"])] = _moment(

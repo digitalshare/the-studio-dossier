@@ -32,6 +32,10 @@ STATEMENT_PHRASES: dict[str, tuple[str, ...]] = {
     "cto": ("chief technology officer", "CTO"),
 }
 PERSON_FIELDS = ("ceo", "cfo", "coo", "cto")
+# Stage 4, investors: its own phrases, and the last words that make a run an investor name.
+INVESTOR_PHRASES = ("investor", "investors", "led by", "backed by", "participated")
+INVESTOR_ENDINGS = ("Ventures", "Capital", "Partners", "Fund", "Investments", "Holdings",
+                    "Equity")
 
 NEGATING_PHRASES = ("in talks to", "plans to", "planning to", "wants to", "expects to",
                     "hopes to", "aims to", "seeking", "could", "would", "might", "reportedly",
@@ -76,6 +80,8 @@ def _phrase_pattern(phrases: tuple[str, ...]) -> re.Pattern[str]:
 
 _STATEMENT = {name: _phrase_pattern(phrases) for name, phrases in STATEMENT_PHRASES.items()}
 _NEGATING = _phrase_pattern(NEGATING_PHRASES)
+_INVESTOR_STATEMENT = _phrase_pattern(INVESTOR_PHRASES)
+_LED_OR_BACKED_BY = _phrase_pattern(("led by", "backed by"))
 
 
 # A.1 Sentences
@@ -271,6 +277,12 @@ class Company:
         of a person's name (A.4)."""
         return self._separators[field]
 
+    @cached_property
+    def investor_separators(self) -> re.Pattern[str]:
+        """The company's name and the investor phrases, which separate the words of an
+        investor name (stage 4)."""
+        return _phrase_pattern((self.name, *INVESTOR_PHRASES))
+
 
 # Values per field (A.4, A.5)
 
@@ -396,11 +408,62 @@ def values_in(sentence: str, field: str, company: Company) -> list[FieldValue]:
     raise ValueError(field)
 
 
+def _capitalised_runs(text: str) -> list[tuple[int, int, list[str]]]:
+    """Every maximal run of capitalised words joined by single spaces: (start, end, words)."""
+    runs = []
+    i, n = 0, len(text)
+    while i < n:
+        end = _capitalised_at(text, i)
+        if end is None:
+            i += 1
+            continue
+        words, run_end = [text[i:end]], end
+        while run_end < n and text[run_end] == " ":
+            nxt = _capitalised_at(text, run_end + 1)
+            if nxt is None:
+                break
+            words.append(text[run_end + 1:nxt])
+            run_end = nxt
+        runs.append((i, run_end, words))
+        i = run_end
+    return runs
+
+
+def _investor_names(sentence: str, company: Company) -> list[str]:
+    """Stage 4: with the company's name and the investor phrases taken out (separating the
+    words around them), each run of two or more capitalised words ending in one of
+    ``INVESTOR_ENDINGS``; and, in a sentence with an amount (A.4), the run that starts
+    directly after "led by " or "backed by ", whatever its length and last word. As the
+    excerpt writes them, each once, in order."""
+    hidden = company.investor_separators.sub(lambda m: "\x00" * len(m.group()), sentence)
+    runs = _capitalised_runs(hidden)
+    names = [sentence[start:end] for start, end, words in runs
+             if len(words) >= 2 and words[-1] in INVESTOR_ENDINGS]
+    if amounts(sentence):
+        run_at = {start: end for start, end, _ in runs}
+        for match in _LED_OR_BACKED_BY.finditer(sentence):
+            start = match.end() + 1
+            if sentence.startswith(" ", match.end()) and start in run_at:
+                names.append(sentence[start:run_at[start]])
+    return list(dict.fromkeys(names))
+
+
 # A.2 The rule
 
 def supported_value(excerpt: str, field: str, company: Company) -> FieldValue | None:
     """The value ``excerpt`` supports for ``field`` of ``company``, or None."""
     return supported_values(excerpt, company, (field,)).get(field)
+
+
+def investor_names(excerpt: str, company: Company) -> tuple[str, ...]:
+    """Every investor name ``excerpt`` supports (stage 4): rules 1 to 4 of A.2 with the
+    investor phrases; in place of rule 5, each investor name it contains."""
+    sentence = collapse(excerpt)
+    if (not sentence or not company.name_or_domain.search(sentence)
+            or not _INVESTOR_STATEMENT.search(sentence) or _NEGATING.search(sentence)
+            or len(split_line(sentence)) != 1):
+        return ()
+    return tuple(_investor_names(sentence, company))
 
 
 def supported_values(excerpt: str, company: Company,

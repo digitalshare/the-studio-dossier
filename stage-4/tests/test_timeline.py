@@ -8,6 +8,7 @@ from datetime import date
 import pytest
 
 from dossier.research import Candidate, ResearchResult
+from dossier.research.lineage import url_host
 from dossier.research.support import Company, supported_values
 from dossier.timeline import BuildRecord, holding, instant
 
@@ -17,7 +18,8 @@ T1, T2, T3 = "2026-03-02T09:00:00+00:00", "2026-03-03T09:00:00+00:00", "2026-03-
 
 
 def cand(value, url, true_from=None, kind="own", provider="nimble", title=None, published=None):
-    return Candidate(value, url, f"{value} sentence.", provider, kind, published, true_from, title)
+    return Candidate(value, url, f"{value} sentence.", provider, kind, published, true_from, title,
+                     url_host(url))
 
 
 def result(fields, extra_pages=()):
@@ -89,7 +91,7 @@ def test_history_types_and_feed():
         await build(api, {}, at=T3)                                       # values disappear
         h = (await get(api, f"/dossiers/{ACME}/history")).json()["fields"]
         assert list(h) == ["legal_name", "hq_city", "ceo", "founded_year", "headcount_range",
-                           "funding_total", "executives"]
+                           "funding_total", "executives", "investors"]
         assert [e["type"] for e in h["ceo"]] == ["initial", "correction", "change", "change"]
         assert h["ceo"][-1] == {"type": "change", "value": None, "true_from": None,
                                 "learned_at": T3, "citations": []}

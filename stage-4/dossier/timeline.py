@@ -14,8 +14,10 @@ from fractions import Fraction
 from typing import Any
 
 from dossier.clock import parse_date, rfc3339_instant, format_rfc3339
-from dossier.research import ALL_FIELDS, EXEC_TITLES, EXECUTIVES, Candidate, Candidates, Pages
-from dossier.research.selection import FieldView, field_view, same_value, value_key
+from dossier.research import (ALL_FIELDS, EXEC_TITLES, EXECUTIVES, INVESTORS, Candidate,
+                              Candidates, Pages)
+from dossier.research.selection import (FieldView, field_view, member_true_from, same_value,
+                                        value_key)
 
 
 @dataclass
@@ -27,6 +29,13 @@ class BuildRecord:
     spent: int
     fields: Candidates = field(default_factory=dict)  # a ready build: what it gathered
     pages: Pages = field(default_factory=dict)        # a ready build: every page it read
+    # Each field as this build's candidates show it, computed once (the record never changes)
+    _views: dict[str, FieldView] = field(default_factory=dict, compare=False, repr=False)
+
+    def view(self, name: str) -> FieldView:
+        if name not in self._views:
+            self._views[name] = field_view(name, self.fields.get(name, ()))
+        return self._views[name]
 
 
 Citation = tuple[str, str, str]  # url, excerpt, provider
@@ -72,6 +81,8 @@ def entry_type(name: str, before: FieldView, after: FieldView) -> str | None:
         return None
     if name == EXECUTIVES:
         return _executives_type(before, after)
+    if name == INVESTORS:
+        return _investors_type(before, after)
     if (before.value is not None and after.value is not None and before.true_from
             and after.true_from and after.true_from <= before.true_from):
         return "correction"
@@ -94,6 +105,83 @@ def _executives_type(before: FieldView, after: FieldView) -> str:
                 or n.true_from > o.true_from):
             return "change"
     return "correction"
+
+
+def _investors_type(before: FieldView, after: FieldView) -> str:
+    """Typed by name (stage 4): a name new to the value counts as a correction when its
+    true_from and the earlier value's are both dated and its is on or before the earlier
+    one; a name only in the earlier value never counts (ruling H-06). A correction only
+    when every name in exactly one of the two values counts."""
+    old = {same_value(group[0].value) for group in before.members}
+    new = {same_value(group[0].value): member_true_from(group) for group in after.members}
+    if old - set(new):
+        return "change"
+    for name, true_from in new.items():
+        if name in old:
+            continue
+        if true_from is None or before.true_from is None or true_from > before.true_from:
+            return "change"
+    return "correction"
+
+
+# Corroboration (stage 4): origins that stand behind a value across builds
+
+def corroborated_since(name: str, builds: list[BuildRecord], upto: int) -> datetime | None:
+    """The time of the earliest ready build after which the field's value at build
+    ``upto`` (a build seq) has had two or more standing origins, or None.
+
+    A single value's standing origins are the origins of every candidate with that value
+    gathered by the build that made it the selected value or any later ready build. For
+    executives and investors each member counts on its own, from the build after which it
+    last became a member, and the field's time is the latest of the members' first
+    qualifying builds (ruling H-05); None while some member has fewer than two."""
+    ready = [b for b in builds if b.outcome == "ready" and b.seq <= upto]
+    if not ready or ready[-1].view(name).value is None:
+        return None
+    current = ready[-1].view(name)
+    latest: BuildRecord | None = None
+    for key in _part_keys(name, current):
+        qualified = _first_qualifying(name, ready, key)
+        if qualified is None:
+            return None
+        if latest is None or qualified.seq > latest.seq:
+            latest = qualified
+    return latest.time if latest else None
+
+
+def _part_keys(name: str, shown: FieldView) -> list[Any]:
+    """What must stand: the selected value, or each member (title for executives, name
+    for investors)."""
+    if name == EXECUTIVES:
+        return [(c.title, same_value(c.value)) for c in shown.selected]
+    if name == INVESTORS:
+        return [same_value(group[0].value) for group in shown.members]
+    return [value_key(shown.value)]
+
+
+def _holds(name: str, shown: FieldView, key: Any) -> bool:
+    return key in _part_keys(name, shown) if shown.value is not None else False
+
+
+def _part_candidates(name: str, build: BuildRecord, key: Any) -> list[Candidate]:
+    found = build.fields.get(name, ())
+    if name == EXECUTIVES:
+        return [c for c in found if (c.title, same_value(c.value)) == key]
+    if name == INVESTORS:
+        return [c for c in found if same_value(c.value) == key]
+    return [c for c in found if same_value(c.value) == key]
+
+
+def _first_qualifying(name: str, ready: list[BuildRecord], key: Any) -> BuildRecord | None:
+    start = len(ready) - 1
+    while start > 0 and _holds(name, ready[start - 1].view(name), key):
+        start -= 1  # back to the build after which it last became selected (or a member)
+    standing: set[str] = set()
+    for build in ready[start:]:
+        standing.update(c.origin for c in _part_candidates(name, build, key) if c.origin)
+        if len(standing) >= 2:
+            return build
+    return None
 
 
 # The dossier as it stood at an earlier time

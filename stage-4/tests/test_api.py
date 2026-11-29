@@ -22,7 +22,7 @@ FIXTURE = {"now": NOW, "users": [
 ACME = "acme-robotics.test"
 LEGAL = (Candidate("Acme Robotics, Inc.", "https://acme-robotics.test/about",
                    "Acme Robotics is registered as Acme Robotics, Inc. in Delaware.", "nimble",
-                   "own", None),)
+                   "own", None, origin="acme-robotics.test"),)
 
 
 class FakeEngine:
@@ -117,10 +117,11 @@ def test_create_build_and_read():
         assert g["state"] == "building" and g["researched_at"] is None
         assert g["spent_units"] == 3
         assert all(f == {"value": None, "status": "unknown", "true_from": None,
-                         "learned_at": None, "citations": [], "candidates": []}
+                         "learned_at": None, "citations": [], "candidates": [], "origins": [],
+                         "corroborated": False, "corroborated_since": None}
                    for f in g["fields"].values())
         assert list(g["fields"]) == ["legal_name", "hq_city", "ceo", "founded_year",
-                                     "headcount_range", "funding_total", "executives"]
+                                     "headcount_range", "funding_total", "executives", "investors"]
         await api.http.post("/_test/clock", json={"now": "2026-03-01T10:00:00+00:00"})
         api.engine.gate.set()
         await api.settle()
@@ -318,7 +319,8 @@ def test_invalid_import_is_422_and_changes_nothing(envelope):
 def test_list_filter_order_and_paging():
     async def t(api):
         api.engine.results["zeta.test"] = ResearchResult(True, {"legal_name": (Candidate(
-            "Zeta Zürich AG", LEGAL[0].url, LEGAL[0].excerpt, "nimble", "own", None),)})
+            "Zeta Zürich AG", LEGAL[0].url, LEGAL[0].excerpt, "nimble", "own", None,
+            origin="acme-robotics.test"),)})
         for i, d in enumerate(["b-c.test", "zeta.test", "b.test", "a.test"]):
             await api.create(d, key=f"k{i}")
         await api.settle()

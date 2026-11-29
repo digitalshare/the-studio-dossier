@@ -6,6 +6,7 @@ import asyncio
 import json
 import pathlib
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 from web_router import ExtractFailedError, ProviderError
@@ -67,9 +68,11 @@ def test_header_is_not_prose_and_cut_snippet_tail_is_dropped():
 # The engine against a fake router
 
 def _page(url, prose, static=None, searchable=True, kind="own"):
-    return {"url": url, "text": f"Kind: {kind}\nRegistrant: x.test\n\n{prose}",
-            "static": None if static is None else f"Kind: {kind}\nRegistrant: x.test\n\n{static}",
-            "searchable": searchable}
+    """A page registered to its own host (so a ``Kind: own`` page on another host is not
+    the company's own page, stage 4)."""
+    header = f"Kind: {kind}\nRegistrant: {urlsplit(url).hostname}\n\n"
+    return {"url": url, "text": header + prose,
+            "static": None if static is None else header + static, "searchable": searchable}
 
 
 def _refusal(status):
@@ -115,7 +118,7 @@ class FakeRouter:
             if page["url"] == url:
                 text = page["text"] if rendered or not page["static"] else page["static"]
                 return SimpleNamespace(documents=[SimpleNamespace(content=text)])
-        raise ExtractFailedError("nimble", "no page")
+        raise ExtractFailedError("nimble", "no page", [])
 
     async def submit_research(self, query, **kwargs):
         self.calls.append(("research", query))

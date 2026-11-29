@@ -43,8 +43,10 @@ from dossier.research.evidence import Evidence, supported_sentences
 from dossier.research.gateway import (BUDGET_UNITS, PROVIDER_SLOTS, RESEARCH_COST,
                                       SEARCH_COST, CallFailed, Gateway, Hit)
 from dossier.research.kernel import KernelPool, kernel_configured
-from dossier.research.pages import page_sentences, snippet_sentences
-from dossier.research.support import STATEMENT_PHRASES, Company, supported_values
+from dossier.research.lineage import Lineage, needs_original, origin_of
+from dossier.research.pages import page_meta, page_sentences, snippet_sentences, visible_text
+from dossier.research.support import (INVESTOR_PHRASES, STATEMENT_PHRASES, Company,
+                                      investor_names, supported_values)
 
 log = logging.getLogger("dossier.research")
 
@@ -67,14 +69,17 @@ FIELD_KEYWORD: dict[str, str] = {
 }
 AIMED_AT: tuple[str, ...] = (*FIELD_NAMES, EXECUTIVES)  # one aimed search each
 assert set(FIELD_QUERY_TERMS) == set(FIELD_KEYWORD) == set(AIMED_AT)
+# Stage 4: investors get no aimed search of their own; their key word joins the combined
+# search, and their phrases count as snippet signals.
+COMBINED_KEYWORDS: tuple[str, ...] = (*(FIELD_KEYWORD[f] for f in AIMED_AT), "investors")
 assert set(STATEMENT_PHRASES) == set(SUPPORT_FIELDS)
 LITE = SEARCH_COST[("nimble", "lite")]
 # Units kept back for the pages the research cites until it answers (rulings B-07, B-19:
 # those pages are read first, and some are found no other way): six renders.
 CITED_READS = 6
 _STATEMENT_ANY = re.compile(r"(?<![^\W_])(?:" + "|".join(
-    re.escape(p) for phrases in STATEMENT_PHRASES.values() for p in phrases) + r")(?![^\W_])",
-    re.IGNORECASE)
+    re.escape(p) for phrases in (*STATEMENT_PHRASES.values(), INVESTOR_PHRASES) for p in phrases)
+    + r")(?![^\W_])", re.IGNORECASE)
 
 
 def _env_float(name: str, default: float) -> float:
@@ -123,6 +128,7 @@ class _Build:
         self.ranking: dict[str, list[str]] = {}  # query -> result URLs, best first
         self.cited: list[str] = []               # URLs the research claims cite, in order
         self.read: set[str] = set()              # URLs whose browser text was asked for
+        self.originals: dict[str, asyncio.Future[Lineage | None]] = {}  # header-only fetches
         self.queries: set[str] = set()
         self.blind_reads = 0
         self.researched = False                  # the research has answered or failed
@@ -160,9 +166,10 @@ class _Build:
                                      keep=self.gw.read_cost())
             await self._read_queue(blind=True)
         finally:
-            if not research.done():
-                research.cancel()
-                await asyncio.gather(research, return_exceptions=True)
+            pending = [f for f in (research, *self.originals.values()) if not f.done()]
+            for future in pending:
+                future.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def _domain_search(self) -> None:
         """The build's one successful search whose query is exactly the domain."""
@@ -204,7 +211,7 @@ class _Build:
         return asyncio.gather(*(self._search(q, reserved=True) for q in chosen))
 
     def _combined_query(self) -> str:
-        return " ".join([self.company.domain, *(FIELD_KEYWORD[f] for f in AIMED_AT)])
+        return " ".join([self.company.domain, *COMBINED_KEYWORDS])
 
     @staticmethod
     def _aimed_query(subject: str, field: str) -> str:
@@ -281,6 +288,37 @@ class _Build:
                 _PAGE_READERS, _read_page, text, self.company)
             self.evidence.add_supported(url, provider, supported, meta)
             self._publish()
+            if supported and needs_original(url, meta.lineage):
+                await self._resolve_origin(url, meta.lineage)
+
+    async def _resolve_origin(self, url: str, lineage: Lineage) -> None:
+        """A candidate page that is a copy: its origin is its original's (rule 2), fetched
+        at once, before any later read reserves the units (ruling H-03)."""
+        origin = await origin_of(url, lineage, self.company.domain, self._original)
+        self.evidence.set_origin(url, origin)
+        self._publish()
+
+    async def _original(self, url: str) -> Lineage | None:
+        """The lineage of the page at ``url``: from this build's own read of it, else from
+        one header-only fetch per URL in this build, shared by every page that needs it.
+        None when there is no page there, or no provider could serve it (its host then
+        stands for its origin; logged)."""
+        meta = self.evidence.meta(url)
+        if meta is not None:
+            return meta.lineage
+        if url not in self.originals:
+            self.originals[url] = asyncio.ensure_future(self._fetch_original(url))
+        return await asyncio.shield(self.originals[url])
+
+    async def _fetch_original(self, url: str) -> Lineage | None:
+        try:
+            text = await self.gw.original_text(url)
+        except CallFailed as exc:
+            log.warning("%s: original %s not obtained (%s); its host stands for its origin",
+                        self.company.domain, url, exc)
+            return None
+        # An original fetched only for its origin is not evidence (ruling H-04).
+        return None if text is None else page_meta(visible_text(text)).lineage
 
     def _empty_before(self, url: str) -> bool:
         """An earlier build read this page and it gave no candidate (nor does its snippet
@@ -295,7 +333,8 @@ class _Build:
         if hit is None:
             return 0
         sentences = snippet_sentences(hit.snippet)
-        if any(supported_values(s, self.company, SUPPORT_FIELDS) for s in sentences):
+        if any(supported_values(s, self.company, SUPPORT_FIELDS)
+               or investor_names(s, self.company) for s in sentences):
             return 2
         return 1 if _STATEMENT_ANY.search(hit.snippet) else 0
 

@@ -38,7 +38,7 @@ class Service:
 
 def ceo(name, url="https://acme-robotics.test/about", true_from="2021-04-01"):
     found = (Candidate(name, url, f"{name} is the CEO of Acme Robotics.", "nimble", "own", None,
-                       true_from),)
+                       true_from, origin="acme-robotics.test"),)
     return ResearchResult(True, {"ceo": found}, {url: (true_from, "nimble")})
 
 

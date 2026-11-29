@@ -53,6 +53,7 @@ def _fields(dossier: Dossier, candidates: Candidates, built_at: datetime | None,
     ``candidates`` are one build's (the current or an ``as_of`` one), gathered at
     ``built_at``; ``until_seq`` limits the history used to that build (None: all)."""
     retrieved_at = format_rfc3339(built_at)
+    upto = dossier.builds[-1].seq if until_seq is None and dossier.builds else until_seq or 0
     fields = {}
     for name in ALL_FIELDS:
         shown = timeline.field_view(name, candidates.get(name, ()))
@@ -70,8 +71,13 @@ def _fields(dossier: Dossier, candidates: Candidates, built_at: datetime | None,
                  "true_from": c.true_from,
                  "learned_at": format_rfc3339(dossier.first_seen.get(
                      timeline.identity(name, c), built_at)),
+                 "origin": c.origin,
                  "selected": id(c) in selected}
                 for c in shown.candidates],
+            "origins": shown.origins,
+            "corroborated": shown.corroborated,
+            "corroborated_since": format_rfc3339(
+                timeline.corroborated_since(name, dossier.builds, upto)),
         }
     return fields
 

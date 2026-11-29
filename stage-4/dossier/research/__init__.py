@@ -17,7 +17,9 @@ INTEGER_FIELDS = frozenset({"founded_year", "funding_total"})
 # The seventh field (stage 3): one person per title, each title a field for Appendix A.
 EXECUTIVES = "executives"
 EXEC_TITLES: tuple[str, ...] = ("cfo", "coo", "cto")
-ALL_FIELDS: tuple[str, ...] = (*FIELD_NAMES, EXECUTIVES)   # response order
+# The eighth field (stage 4): the company's investors, each name a candidate of its own.
+INVESTORS = "investors"
+ALL_FIELDS: tuple[str, ...] = (*FIELD_NAMES, EXECUTIVES, INVESTORS)   # response order
 SUPPORT_FIELDS: tuple[str, ...] = (*FIELD_NAMES, *EXEC_TITLES)  # what Appendix A judges
 PROVIDERS = ("nimble", "tavily", "kernel", "browserbase")  # also the selection rule's order
 KINDS = ("own", "filing", "news", "aggregator")
@@ -34,7 +36,10 @@ class Candidate:
 
     Stage 3: ``true_from`` is the date (YYYY-MM-DD) from which the page says the value
     holds, or None; ``title`` is the executive title (cfo, coo, cto) of an ``executives``
-    candidate, whose ``value`` is the person's name, and None for every other field."""
+    candidate, whose ``value`` is the person's name, and None for every other field.
+
+    Stage 4: ``origin`` is the domain of the independent source behind the page (see
+    ``lineage.py``). An ``investors`` candidate's ``value`` is one investor name."""
     value: FieldValue
     url: str
     excerpt: str
@@ -43,6 +48,7 @@ class Candidate:
     published_at: str | None
     true_from: str | None = None
     title: str | None = None
+    origin: str | None = None
 
 
 Candidates = dict[str, tuple[Candidate, ...]]  # field -> candidates (any order)
