@@ -81,7 +81,7 @@ def main():
             svc.settle(token, DOWN)
             page.goto(f"/dossiers/{DOWN}")
             tid("field-ceo").wait_for()
-            check(f"{width} N1 failed first build", empties("failed", "Not researched yet"))
+            check(f"{width} N1/X1 failed first build", empties("failed", "No source could be reached yet"))
             mock.reset()
             page.goto(f"/dossiers/{GAP}")
             tid("field-ceo").wait_for()
