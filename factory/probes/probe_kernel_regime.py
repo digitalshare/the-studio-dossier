@@ -35,7 +35,10 @@ def check(name, ok, detail=""):
 
 class Job:
     def __init__(self):
-        self.spent, self.succeeded = 0, False
+        self.spent, self.succeeded, self.pool, self.domain = 0, False, None, "probe.test"
+
+    def record_outstanding(self, *args, **kw):
+        pass
 
     def record_spend(self, units):
         self.spent += units
