@@ -61,11 +61,13 @@ PROVIDER_SLOTS = 256
 class CallFailed(Exception):
     """The call produced no answer: refused, unanswered, out of budget or out of time.
     ``lost`` is True when no answer arrived (timeout, connection), so trying the same call
-    again may succeed."""
+    again may succeed; ``refused`` when the provider (or WebRouter for it) refused it, as
+    opposed to this build running out of budget or time."""
 
-    def __init__(self, message: str, lost: bool = False) -> None:
+    def __init__(self, message: str, lost: bool = False, refused: bool = False) -> None:
         super().__init__(message)
         self.lost = lost
+        self.refused = refused
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,7 @@ class Budget:
     def __init__(self, job: BuildJob, units: int = BUDGET_UNITS) -> None:
         self._job = job
         self._units = units
+        self._pool = job.pool  # a batch build reserves against the batch's budget too
         self.reserved = 0
         self.spent = 0
         self._claims: dict[int, int] = {}    # read ticket -> units its render may still need
@@ -105,6 +108,10 @@ class Budget:
         ahead = 0 if ticket is None else self._ahead(ticket, render)
         if self.spent + self.reserved + cost + ahead > self._units:
             return False
+        if self._pool is not None:
+            if not self._pool.can_afford(self._job.domain, cost + ahead):
+                return False
+            self._pool.reserve(self._job.domain, cost)
         self.reserved += cost
         if ticket is not None and not render:
             self._held[ticket] = self._held.get(ticket, 0) + cost
@@ -112,6 +119,8 @@ class Budget:
 
     def settle(self, cost: int, charged: bool, ticket: int | None = None) -> None:
         self.reserved -= cost
+        if self._pool is not None:
+            self._pool.settle(self._job.domain, cost, charged)
         if ticket is not None:
             left = self._held.get(ticket, 0) - cost
             if left > 0:
@@ -123,8 +132,14 @@ class Budget:
             self._job.record_spend(cost)
         self._notify()
 
+    def room(self) -> int:
+        """Units this build may still reserve (within the batch's budget too)."""
+        own = max(0, self._units - self.spent - self.reserved)
+        return own if self._pool is None else min(own, self._pool.available(self._job.domain))
+
     def can_afford(self, cost: int) -> bool:
-        return self.spent + self.reserved + cost <= self._units
+        return self.spent + self.reserved + cost <= self._units and (
+            self._pool is None or self._pool.can_afford(self._job.domain, cost))
 
     def claim(self, ticket: int, units: int) -> None:
         self._claims[ticket] = units
@@ -265,7 +280,7 @@ class Gateway:
 
         try:
             if self._method_down(method):
-                raise CallFailed(f"{what}: {method[1]} refused throughout earlier")
+                raise CallFailed(f"{what}: {method[1]} refused throughout earlier", refused=True)
             server_errors = 0
             last_status: int | None = None
             for attempt in range(1 + retries):
@@ -305,9 +320,9 @@ class Gateway:
                         last_status = status
                         server_errors += status >= 500
                         continue
-                    raise CallFailed(f"{what}: {exc}") from exc
+                    raise CallFailed(f"{what}: {exc}", refused=True) from exc
                 except WebRouterError as exc:  # refused inside WebRouter: no request was sent
-                    raise CallFailed(f"{what}: {exc}") from exc
+                    raise CallFailed(f"{what}: {exc}", refused=True) from exc
                 except (asyncio.TimeoutError, OSError) as exc:
                     self._fast = False
                     charge()
@@ -324,7 +339,7 @@ class Gateway:
                 return result
             if server_errors:  # a 429 never takes a method down (ruling B-09)
                 self._refused[method] = self._refused.get(method, 0) + 1
-            raise CallFailed(f"{what}: refused")
+            raise CallFailed(f"{what}: refused", refused=True)
         finally:
             release()  # not charged: the units go back to the build
 

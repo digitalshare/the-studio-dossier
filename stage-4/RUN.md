@@ -97,10 +97,11 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/routes/control.py` | `/health`, `/_test/reset`, `/_test/clock`, `/_test/export`, `/_test/import` |
 | `dossier/routes/auth.py` | `/auth/signup`, `/auth/login` |
 | `dossier/routes/dossiers.py` | `/dossiers…` endpoints and their order of checks; hands browser requests for `/dossiers/{domain}` to the screens |
+| `dossier/routes/batches.py` | Stage 4: `POST /batches` (the third idempotent write path) and `GET /batches/{id}` |
 | `dossier/routes/screens.py` | The browser routes: the HTML shell and `Accept` negotiation |
 | `dossier/web/shell.html` | The one HTML page every screen starts from |
 | `dossier/web/static/` | The browser client (below), served at `/static/` |
-| `dossier/idempotency.py` | Replay / key-reuse decisions for the two idempotent write paths |
+| `dossier/idempotency.py` | Replay / key-reuse decisions for the three idempotent write paths (bodies compared as JSON, types included) |
 | `dossier/builds.py` | Background builds: one task per build, spend charged once known, 290 s backstop; a completing build's record, history and feed entries |
 | `dossier/timeline.py` | Stage 3: build records, history and feed entries, the change/correction rule, `as_of` and the page-version rules of `/values` |
 | `dossier/research/__init__.py` | The engine interface (`ResearchEngine`, `BuildJob`) and result types |
@@ -110,6 +111,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/research/evidence.py` | Supported excerpts gathered by a build, as candidates (one per page and value), and the default page kind |
 | `dossier/research/selection.py` | The selection rule (authority, recency, URL, provider, value) and known / contested / unknown |
 | `dossier/research/gateway.py` | Every provider call: WebRouter, pricing, the 80-unit budget, retries, timing rules |
+| `dossier/research/pool.py` | Stage 4: a batch's budget shared by its builds (even shares, lending, never exceeded) |
 | `dossier/research/kernel.py` | The shared pool of kernel browser sessions (the 1-unit page reader) and when it overflows |
 | `dossier/research/engine.py` | The research strategy: which call to make next, cheapest first |
 | `dossier/journal.py` | Durable state: the SQLite journal every write commits to before answering, and loading it at start |
@@ -253,6 +255,32 @@ so it answers the same after an export/import.
   name makes a `change`), and a build numbers its feed entries with investors last.
 - The investor phrases are snippet signals, and "investors" joins the one combined search;
   investors get no aimed search of their own.
+
+## Batches and provider failure (stage 4)
+
+- `POST /batches` (`routes/batches.py`): token, `Idempotency-Key`, JSON object, replay
+  (200) or key reuse (409; bodies compared as JSON with their types, so `true` is not `1`,
+  on all three write paths, H-07), types (400: `domains` not an array of strings, checked
+  before any value), values (422: `domains` missing, empty, over 50, an invalid or repeated
+  normalised entry; `budget_units` missing, not a JSON integer literal, or outside 1 to
+  100000). A domain with no dossier gets one and its first build, at the request's time;
+  a domain that has one is not researched and costs the batch nothing.
+- Shared budget (`research/pool.py`): every unit a batch build reserves is reserved against
+  the batch too, in-flight calls included, so a call that would not fit is not made (H-08).
+  Each build is first granted an even share (at most 80); a build that needs more takes
+  what no build was granted; a build that ends gives back what it did not use (H-10). A
+  build buys research only when its first searches and then six reads of the cited pages
+  at the real price still fit (H-09); its aimed searches keep six reads' worth free. A build
+  left with nothing it can call obtains nothing and ends `failed`.
+- `GET /batches/{id}`: the owner's only (else 404). `state` is `running` while a build the
+  batch started runs, then `done` (H-11; a batch that started none is `done` at once);
+  `dossiers` shows each dossier's current state; `spent_units` is what its builds' calls
+  cost, never more than `budget_units`.
+- Provider failure: a refused call (429, 5xx) costs nothing and is tried again after more
+  than a second; a read that kernel fails is rendered; a research run that fails leaves
+  the build to its searches and reads; a build whose every call fails ends `failed`. The
+  domain search goes to Tavily (8 units) only when Nimble refused it, never for want of
+  budget or time.
 
 ## Research
 

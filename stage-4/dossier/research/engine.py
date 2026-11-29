@@ -40,7 +40,7 @@ from urllib.parse import urlsplit
 from dossier.research import (EXECUTIVES, FIELD_NAMES, SUPPORT_FIELDS, BuildJob,
                               ResearchResult)
 from dossier.research.evidence import Evidence, supported_sentences
-from dossier.research.gateway import (BUDGET_UNITS, PROVIDER_SLOTS, RESEARCH_COST,
+from dossier.research.gateway import (PROVIDER_SLOTS, RESEARCH_COST,
                                       SEARCH_COST, CallFailed, Gateway, Hit)
 from dossier.research.kernel import KernelPool, kernel_configured
 from dossier.research.lineage import Lineage, needs_original, origin_of
@@ -78,6 +78,7 @@ LITE = SEARCH_COST[("nimble", "lite")]
 # those pages are read first, and some are found no other way): six renders.
 CITED_READS = 6
 ORIGINALS_HELD = 1  # units each read round keeps free for an original (ruling H-03)
+FIRST_SEARCHES = 2 + len(AIMED_AT)  # the domain search, the combined one, the aimed ones
 _STATEMENT_ANY = re.compile(r"(?<![^\W_])(?:" + "|".join(
     re.escape(p) for phrases in (*STATEMENT_PHRASES.values(), INVESTOR_PHRASES) for p in phrases)
     + r")(?![^\W_])", re.IGNORECASE)
@@ -135,6 +136,7 @@ class _Build:
         self.resolving: list[asyncio.Future[None]] = []     # origins being resolved
         self.held_for_originals = 0  # units the current read round keeps for originals
         self.queries: set[str] = set()
+        self.refused: dict[str, bool] = {}       # query -> its last failure was a refusal
         self.blind_reads = 0
         self.researched = False                  # the research has answered or failed
         # Pages the last ready build drew candidates from (B-06), and every page an earlier
@@ -154,14 +156,21 @@ class _Build:
 
     async def run(self) -> None:
         # The research's units are held from the start, through every retry, until it is
-        # accepted or finally fails (rulings B-08, B-09).
+        # accepted or finally fails (rulings B-08, B-09). It is bought only when the build's
+        # first searches and then six reads of the pages it cites, at the real price, still
+        # fit (ruling H-09), which a batch's share may not allow.
+        budget = self.gw.budget
+        reads = CITED_READS * self.gw.read_cost()
+        affordable = budget.can_afford(RESEARCH_COST + FIRST_SEARCHES * LITE + reads)
         research = asyncio.ensure_future(
-            self._research(reserved=self.gw.budget.reserve(RESEARCH_COST)))
+            self._research(reserved=budget.reserve(RESEARCH_COST)) if affordable
+            else self._skip_research())
         try:
             await asyncio.gather(self._domain_search(),
                                  self._search(self._combined_query()))
+            # Reserved before the reads start, while six reads' worth stays free (H-10)
             aimed = self._searches([self._aimed_query(self.company.domain, f)
-                                    for f in AIMED_AT])  # reserves before the reads
+                                    for f in AIMED_AT], keep=reads)
             await asyncio.gather(aimed, self._read_queue())
             await research
             await self._read_queue()
@@ -180,10 +189,12 @@ class _Build:
             await asyncio.gather(*pending, return_exceptions=True)
 
     async def _domain_search(self) -> None:
-        """The build's one successful search whose query is exactly the domain."""
+        """The build's one successful search whose query is exactly the domain; through
+        Tavily (8 units) only when Nimble refused it, never for want of budget or time."""
         if await self._search(self.company.domain, retry_lost=True):
             return
-        if self.gw.tavily and self.settings.tavily_fallback:
+        if (self.gw.tavily and self.settings.tavily_fallback
+                and self.refused.get(self.company.domain)):
             await self._search(self.company.domain, provider="tavily", retry_lost=True)
 
     async def _search(self, query: str, provider: str = "nimble",
@@ -198,6 +209,7 @@ class _Build:
                 hits = await self.gw.search(query, provider=provider, reserved=reserved)
             except CallFailed as exc:
                 log.info("%s: %s", self.company.domain, exc)
+                self.refused[query] = exc.refused
                 if not exc.lost:
                     return False
                 continue  # no answer arrived (ruling A-07): it may be tried again
@@ -224,6 +236,10 @@ class _Build:
     @staticmethod
     def _aimed_query(subject: str, field: str) -> str:
         return f"{subject} {FIELD_QUERY_TERMS[field]}"
+
+    async def _skip_research(self) -> None:
+        log.info("%s: research skipped: its cited pages could not be read too", self.company.domain)
+        self.researched = True
 
     async def _research(self, reserved: bool) -> None:
         query = (f"Company profile of {self.company.domain}: registered legal name, "
@@ -388,8 +404,7 @@ class _Build:
         return 1 if _STATEMENT_ANY.search(hit.snippet) else 0
 
     def _room(self) -> int:
-        budget = self.gw.budget
-        return max(0, BUDGET_UNITS - budget.spent - budget.reserved)
+        return self.gw.budget.room()
 
     def _own_host(self, url: str) -> bool:
         return self.evidence.default_kind(url) == "own"

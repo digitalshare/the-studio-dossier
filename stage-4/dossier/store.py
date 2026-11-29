@@ -19,6 +19,7 @@ from typing import Any
 
 from dossier.clock import Clock
 from dossier.research import ALL_FIELDS, Candidates
+from dossier.research.pool import BudgetPool
 from dossier.research.selection import FieldView, field_view
 from dossier.timeline import BuildRecord, FeedEntry, HistoryEntry
 
@@ -35,6 +36,7 @@ class User:
 class RunningBuild:
     started_at: datetime  # the build's time: the clock when its request was received
     spent: int = 0        # units of the provider calls this build has made so far
+    batch_id: str | None = None  # the batch that started it (stage 4), if any
 
 
 @dataclass
@@ -79,6 +81,19 @@ class Dossier:
 
 
 @dataclass
+class Batch:
+    """Stage 4: companies researched under one shared budget. ``started`` are the domains
+    whose first build the batch started; ``spent`` is what those builds' calls cost."""
+    id: str
+    owner: str
+    budget_units: int
+    domains: list[str]
+    started: list[str]
+    spent: int = 0
+    pool: BudgetPool | None = field(default=None, compare=False, repr=False)  # while running
+
+
+@dataclass
 class StoredResponse:
     """A completed idempotent request (spec §7): what was asked and what was answered."""
     request: Any  # the request's identity: the known body fields, as a JSON value
@@ -108,6 +123,8 @@ class State:
     feed: list[FeedEntry] = field(default_factory=list)  # in seq order
     next_seq: int = 1         # the change feed's next seq
     next_build_seq: int = 1   # the next completed build's place in build order
+    batches: dict[str, Batch] = field(default_factory=dict)  # batch id -> batch (stage 4)
+    next_batch_seq: int = 1
     # The journal (dossier.journal.Journal) while this state is the service's; None for a
     # state that was replaced, so its late writes never reach the disk.
     journal: Any = None
@@ -142,6 +159,12 @@ class State:
         dossier = Dossier(id=_new_id("d", taken), domain=domain)
         self.dossiers[domain] = dossier
         return dossier
+
+    def batch_state(self, batch: Batch) -> str:
+        """``running`` while any build the batch started runs, then ``done`` (H-11)."""
+        running = any((d := self.dossiers.get(domain)) is not None and d.build is not None
+                      and d.build.batch_id == batch.id for domain in batch.started)
+        return "running" if running else "done"
 
     def cancel_builds(self) -> None:
         for task in list(self.tasks):

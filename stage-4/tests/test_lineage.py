@@ -167,7 +167,6 @@ def read_round(units, kernel, monkeypatch):
     returned, on a budget of ``units``."""
     import time
 
-    import dossier.research.engine as engine
     from dossier.research import BuildJob
     from dossier.research.engine import Settings, _Build
     from dossier.research.gateway import Budget, Gateway, Hit
@@ -184,7 +183,6 @@ def read_round(units, kernel, monkeypatch):
         monkeypatch.setenv("KERNEL_BASE_URL", "http://kernel.test")
     else:
         router = FakeRouter(pages)
-    monkeypatch.setattr(engine, "BUDGET_UNITS", units)
 
     async def body():
         from dossier.research.kernel import KernelPool

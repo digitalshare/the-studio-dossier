@@ -11,7 +11,7 @@ import logging
 from datetime import datetime
 
 from dossier.research import ALL_FIELDS, BuildJob, ResearchEngine, ResearchResult
-from dossier.store import Dossier, RunningBuild, State
+from dossier.store import Batch, Dossier, RunningBuild, State
 from dossier.timeline import (BuildRecord, FeedEntry, HistoryEntry, citations_of, entry_type,
                               identity)
 
@@ -23,27 +23,31 @@ log = logging.getLogger("dossier.builds")
 BUILD_DEADLINE_SECONDS = 290.0
 
 
-def start_build(state: State, dossier: Dossier, at: datetime, engine: ResearchEngine) -> None:
-    """Start a build of ``dossier`` whose time is ``at``. The caller has checked that no
-    build of it is running."""
-    run = RunningBuild(started_at=at)
+def start_build(state: State, dossier: Dossier, at: datetime, engine: ResearchEngine,
+                batch: Batch | None = None) -> None:
+    """Start a build of ``dossier`` whose time is ``at`` (for ``batch``, under its shared
+    budget). The caller has checked that no build of it is running."""
+    run = RunningBuild(started_at=at, batch_id=batch.id if batch else None)
     dossier.build = run
-    task = asyncio.get_running_loop().create_task(_run(state, dossier, run, engine))
+    task = asyncio.get_running_loop().create_task(_run(state, dossier, run, engine, batch))
     state.tasks.add(task)
     task.add_done_callback(state.tasks.discard)
 
 
-async def _run(state: State, dossier: Dossier, run: RunningBuild, engine: ResearchEngine) -> None:
+async def _run(state: State, dossier: Dossier, run: RunningBuild, engine: ResearchEngine,
+               batch: Batch | None) -> None:
     def record_spend(units: int) -> None:
         if units < 0:  # a cost once recorded is never refunded (spent_units never falls)
             raise ValueError("spend must not be negative")
         run.spent += units
+        if batch is not None:
+            batch.spent += units
         if state.journal is not None and dossier.build is run:
             state.journal.save_spend(dossier)  # on disk as charged (G-09); a replaced
                                                # state has no journal and writes nothing
 
     job = BuildJob(domain=dossier.domain, previous=dict(dossier.fields), record_spend=record_spend,
-                   known_pages=_known_pages(dossier))
+                   known_pages=_known_pages(dossier), pool=batch.pool if batch else None)
     try:
         result = await asyncio.wait_for(engine.research(job), BUILD_DEADLINE_SECONDS)
     except asyncio.TimeoutError:
@@ -54,6 +58,9 @@ async def _run(state: State, dossier: Dossier, run: RunningBuild, engine: Resear
     except Exception:  # noqa: BLE001 - a build must always end ready or failed
         log.exception("build of %s raised", dossier.domain)
         result = job.result()
+    finally:
+        if job.pool is not None:
+            job.pool.finish(dossier.domain)  # what it was granted and did not use goes back
     finish(state, dossier, run, result)
 
 

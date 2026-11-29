@@ -19,7 +19,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from dossier.errors import ApiError, error_response
 from dossier.journal import Journal, data_dir
 from dossier.research import ResearchEngine, default_engine
-from dossier.routes import auth, control, dossiers, screens
+from dossier.routes import auth, batches, control, dossiers, screens
 from dossier.store import Store
 
 log = logging.getLogger("dossier")
@@ -101,6 +101,8 @@ def create_app(engine: ResearchEngine | None = None) -> Starlette:
         Route("/dossiers", dossiers.list_dossiers, methods=["GET"]),
         Route("/dossiers", dossiers.create_dossier, methods=["POST"]),
         Route("/changes", dossiers.list_changes, methods=["GET"]),
+        Route("/batches", batches.create_batch, methods=["POST"]),
+        Route("/batches/{batch_id}", batches.get_batch, methods=["GET"]),
         Route("/dossiers/{rest:anything}", dossiers.dossier_path, methods=["GET", "POST"]),
     ]
     app = Starlette(

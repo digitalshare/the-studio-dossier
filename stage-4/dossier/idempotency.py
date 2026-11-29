@@ -2,7 +2,7 @@
 
 A completed request is remembered under (user, key, method, path as sent). A later request
 in the same scope is a replay when its identity (the known body fields, as a JSON value) is
-equal, and a key reuse otherwise. Only 2xx responses are remembered, so a key whose request
+equal, types included, and a key reuse otherwise. Only 2xx responses are remembered, so a key whose request
 failed with a 4xx stays a first use.
 
 Handlers run their check-and-act steps without an ``await`` in between, so concurrent
@@ -10,6 +10,7 @@ identical requests resolve one at a time: the first acts, the others replay.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from starlette.requests import Request
@@ -31,10 +32,16 @@ def replay(state: State, scope: IdempotencyScope, identity: Any) -> Response | N
     stored = state.responses.get(scope)
     if stored is None:
         return None
-    if stored.request != identity:
+    if not same_request(stored.request, identity):
         raise ApiError(409, "idempotency_key_reuse",
                        "Idempotency-Key already used with a different request body")
     return JsonResponse(stored.body, status_code=200)
+
+
+def same_request(a: Any, b: Any) -> bool:
+    """Equal as JSON values, types included (ruling H-07): true is not 1, 1.0 is not 1, "1"
+    is not 1 (Python's own equality says True == 1 == 1.0)."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
 def remember(state: State, scope: IdempotencyScope, identity: Any, status: int,

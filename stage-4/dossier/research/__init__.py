@@ -7,7 +7,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Protocol, Union
+from typing import TYPE_CHECKING, Protocol, Union
+
+if TYPE_CHECKING:
+    from dossier.research.pool import BudgetPool
 
 # The six dossier fields (spec §4), in response order.
 FIELD_NAMES: tuple[str, ...] = (
@@ -79,6 +82,8 @@ class BuildJob:
     # returns one reads it again whatever its snippet (ruling G-10), by the same reader
     # when it can (candidate identity includes the provider).
     known_pages: dict[str, str] = field(default_factory=dict)
+    # Stage 4: the budget of the batch the build belongs to (None for a build of its own)
+    pool: "BudgetPool | None" = None
     succeeded: bool = False
     fields: Candidates = field(default_factory=dict)
     pages: Pages = field(default_factory=dict)
