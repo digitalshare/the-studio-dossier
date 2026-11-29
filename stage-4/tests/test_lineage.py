@@ -173,7 +173,7 @@ def read_round(pages, units, monkeypatch, kernel=True, sessions=1, slow=0.05, ro
 
 
 async def _round(pages, units, monkeypatch, kernel=True, sessions=1, slow=0.05, round_of=None,
-                 pool=None, domain=ACME, router=None, blind=False):
+                 pool=None, domain=ACME, router=None, blind=False, then=None):
     import time
 
     import dossier.research.kernel as kernel_module
@@ -205,6 +205,11 @@ async def _round(pages, units, monkeypatch, kernel=True, sessions=1, slow=0.05, 
     if round_of is not None:
         build.read.update(u for u in build.ranking["q"][round_of:])  # later rounds' pages
     await build._read_queue()
+    if then is not None:  # something the build learns later (research, a later search)
+        while pending := [t for t in build.resolving if not t.done()]:
+            await asyncio.gather(*pending)
+        then(build)
+        await build._read_queue()
     if blind:  # the build's last step: the pages whose snippets showed nothing
         await build._read_queue(blind=True)
     while pending := [t for t in build.resolving if not t.done()]:
@@ -519,3 +524,34 @@ def test_f3_a_waiting_original_that_no_longer_fits_stays_an_evidence_url(monkeyp
     assert ("extract", original) in router.calls and ("render", original) not in router.calls
     assert original not in router.build.read  # still an evidence URL
     assert budget.spent <= 9 and budget.reserved == 0
+
+
+
+@pytest.mark.parametrize("late", ["cited", "returned"])
+@pytest.mark.parametrize("kernel", [False, True], ids=["render", "kernel"])
+def test_f6_an_original_cited_or_returned_later_is_still_read(kernel, late, monkeypatch):
+    """F6 (S4-018, H-04): the copy's original is neither cited nor a search result when its
+    header is fetched; research cites it, or a later search returns it, only afterwards. It
+    is then read as evidence like any cited page or search result, and its candidate
+    counts."""
+    from dossier.research.gateway import Hit
+
+    original = "https://wire.test/release"
+    wire = page(original, "Kind: news\nRegistrant: wire.test",
+                "The legal name is Acme Robotics Ltd.", searchable=False)
+    pages = [copy_of("https://daily.test/p", original), wire]
+
+    def learn(build):
+        if late == "cited":
+            build.cited.append(original)
+        else:
+            build.hits[original] = Hit(original, "", "The legal name is Acme Robotics Ltd.",
+                                       "nimble")
+            build.ranking["later"] = [original]
+
+    origins, budget, router = asyncio.run(_round(pages, 80, monkeypatch, kernel=kernel,
+                                                 sessions=4, then=learn))
+    assert origins["https://daily.test/p"] == "wire.test"
+    assert loaded(router, original)  # read as evidence after its header fetch
+    assert original in router.build.evidence.pages
+    assert router.build.evidence.candidates().get("legal_name")

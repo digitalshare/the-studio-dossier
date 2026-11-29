@@ -274,8 +274,10 @@ so it answers the same after an export/import.
   before it ends. An original is obtained once per build: from this build's browser read of
   it when one has started in the round, else by one plain Nimble extract (1 unit; Tavily's,
   2 units, only when Nimble refused or lost it), shared by every page that needs it; the URL
-  then counts as obtained, so no later round reads it again, unless it is a search result
-  or a cited page: those stay evidence and are still read in their turn. An original that is the
+  is fetched once. That header fetch is not a read: a page fetched only for its origin
+  never enters the reading queue, which holds cited pages and search results; one that is,
+  or later becomes, either (research cites it, a later search returns it) is still read as
+  evidence in its turn. An original that is the
   round's read waiting for the held unit is read at once, as evidence, not fetched for its
   header. Each browser read records its outcome: a page, an answered "no page", or a failure (empty
   text counts as a failure, not as "no page", H-03). An original whose read was answered with

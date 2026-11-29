@@ -481,11 +481,11 @@ class _Build:
         if url in self.originals:  # another page's fetch of it, shared
             self._give_back(booked)
             return await asyncio.shield(self.originals[url])
-        if url not in self.hits and url not in self.cited:
-            # fetched only for its origin: obtained once, no later round reads it (S2)
-            self.read.add(url)
-        # A search result or cited page stays an evidence URL: the header fetch gives its
-        # origin now, and its browser read still comes in its turn (S4-018, H-04).
+        # The header fetch is for the origin only and does not count as reading the page: a
+        # page fetched only for its origin never enters the reading queue, which holds cited
+        # pages and search results; one that is or later becomes either (research cites it,
+        # a later search returns it) is still read as evidence in its turn (S4-018, H-04).
+        # The fetch itself happens once (originals).
         fetch = self._fetch_original(url, ticket, booked)
         self.originals[url] = (self._reserved_task(fetch, EXTRACT_COST["nimble"]) if booked
                                else asyncio.ensure_future(fetch))
