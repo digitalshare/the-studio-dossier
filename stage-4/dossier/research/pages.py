@@ -196,10 +196,17 @@ def page_sentences(served: str) -> tuple[list[str], PageMeta]:
     (ruling R2-2): a sentence counts only when it is a whole sentence (Appendix A.1,
     whitespace collapsed) of both the served text and the text a browser shows, so every
     excerpt is copied from the served text and appears in the page's text. The header is
-    read from the shown text."""
+    read by ``header_meta``."""
     shown = visible_text(served)
     in_shown = set(full_text_sentences(shown))
-    return [s for s in full_text_sentences(served) if s in in_shown], page_meta(shown)
+    return [s for s in full_text_sentences(served) if s in in_shown], header_meta(served)
+
+
+def header_meta(served: str) -> PageMeta:
+    """The header values of a served page: its text with markdown escapes undone and
+    nothing else, so a URL or domain keeps every character as written (an underscore pair
+    is part of a URL, not emphasis; H-01)."""
+    return page_meta(_MD_ESCAPE.sub(r"\1", served))
 
 
 def full_text_sentences(text: str) -> list[str]:

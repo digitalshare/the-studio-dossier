@@ -28,12 +28,14 @@ class Lineage(NamedTuple):
 
 
 def url_host(url: str) -> str | None:
-    """The host of ``url``, normalised as a domain (port and userinfo are not part of it)."""
+    """The host of ``url``, normalised as a domain (port and userinfo are not part of it);
+    a host that is not a valid domain (an underscore, say) stays as written, lower-cased,
+    so a page always has a registrant and an origin."""
     try:
         host = urlsplit(url).hostname
     except ValueError:
         return None
-    return normalise_domain(host) if host else None
+    return (normalise_domain(host) or host.lower()) if host else None
 
 
 def valid_domain(value: str) -> str | None:
@@ -41,12 +43,14 @@ def valid_domain(value: str) -> str | None:
 
 
 def valid_canonical(value: str) -> str | None:
-    """The URL as written when it is an absolute http(s) URL with a valid host."""
+    """The URL as written when it is an absolute http(s) URL with a valid host (H-01)."""
     try:
-        scheme = urlsplit(value).scheme.lower()
+        parts = urlsplit(value)
+        host = parts.hostname
     except ValueError:
         return None
-    return value if scheme in ("http", "https") and url_host(value) else None
+    valid = parts.scheme.lower() in ("http", "https") and host and normalise_domain(host)
+    return value if valid else None
 
 
 def registrant_of(url: str, lineage: Lineage) -> str | None:

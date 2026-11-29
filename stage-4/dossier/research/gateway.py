@@ -487,13 +487,14 @@ class Gateway:
             return document.content or ""
         return None
 
-    async def original_text(self, url: str) -> str | None:
+    async def original_text(self, url: str, reserved: bool = False) -> str | None:
         """The served text of a page fetched only for its header (an original, stage 4;
-        ruling H-03): the cheapest read, a plain Nimble extract (1 unit); when Nimble
-        refuses throughout, Tavily's extract (2 units). None when a provider answered that
-        there is no page; raises CallFailed when none could answer."""
+        ruling H-03): the cheapest read, a plain Nimble extract (1 unit, already reserved
+        when ``reserved``); when Nimble refuses throughout, Tavily's extract (2 units).
+        None when a provider answered that there is no page; raises CallFailed when none
+        could answer."""
         try:
-            return await self.extract(url)
+            return await self.extract(url, reserved=reserved)
         except CallFailed:
             if not self.tavily:
                 raise

@@ -213,21 +213,26 @@ so it answers the same after an export/import.
 ## Independent sources and investors (stage 4)
 
 - Lineage (`research/lineage.py`): `Registrant`, `Canonical` and `First-Published-By` are
-  read from a served page's header lines only, first line of each name, valid values only
-  (H-01: a domain normalised as §4 and a valid host; a Canonical an absolute http(s) URL
-  with a valid host, compared with the page's URL as written). With no valid Registrant
-  line a page's registrant is its URL's host.
+  read from a served page's header lines only (with markdown escapes undone and nothing
+  else, so a URL keeps every character, `pages.header_meta`), first line of each name, valid
+  values only (H-01: a domain normalised as §4 and a valid host; a Canonical an absolute
+  http(s) URL with a valid host, compared with the page's URL as written). With no valid
+  Registrant line a page's registrant is its URL's host (lower-cased as written when it is
+  not a valid domain, so every page has an origin).
 - Kind: `own` only when the registrant is the company's domain (with no Kind line, the
   URL's host must be too, H-02); any other page that is or would be `own` is `aggregator`.
   A lookalike states `Kind: own` with a valid Registrant other than its own host.
 - Origin, first rule that applies: First-Published-By; the original's origin when the
   Canonical URL is not the page's own (at most 3 Canonical URLs followed in a row, a fourth
   or an unserved one gives that URL's host); the company's domain for a lookalike; the
-  registrant. A build resolves origins right after reading a page that holds candidates,
-  before later reads reserve units. An original it did not read itself is fetched once per
-  build with a plain Nimble extract (1 unit; Tavily's, 2 units, only when Nimble refuses
-  throughout), shared by every page that needs it, and is not evidence (H-03, H-04). If no
-  provider can serve it in budget and time, its host stands in (logged).
+  registrant. A build resolves a page's origin right after reading it when it holds
+  candidates; pages of a round resolve theirs at the same time. Each read round keeps one
+  unit free for an original until it ends (H-03). An original is obtained once per build:
+  from this build's read of it (waiting for one under way, or reading now a page the build
+  is due to read anyway, as evidence), else by one plain Nimble extract (1 unit, the kept
+  unit first; Tavily's, 2 units, only when Nimble refuses throughout), shared by every page
+  that needs it; a page fetched only for its origin is not evidence (H-04). If no provider
+  can serve it in budget and time, its host stands in (logged).
 - Each candidate shows `origin`; each field `origins` (the distinct origins behind the
   selected value: its candidates, or every member's for executives and investors),
   `corroborated` (two or more, for every member) and `corroborated_since`, computed from
