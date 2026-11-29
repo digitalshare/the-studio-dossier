@@ -27,7 +27,7 @@ from dossier.domains import is_valid_host
 from dossier.errors import invalid
 from dossier.research import (ALL_FIELDS, EXEC_TITLES, EXECUTIVES, FIELD_NAMES, INTEGER_FIELDS,
                               INVESTORS, KINDS, PROVIDERS, Candidate, Candidates, Pages)
-from dossier.research.lineage import is_origin, url_host
+from dossier.research.lineage import is_origin, url_host, usable_url
 from dossier.research.selection import field_view, rank
 from dossier.research.support import HEADCOUNT_RANGES
 from dossier.store import Batch, Dossier, State, StoredResponse, User
@@ -208,6 +208,7 @@ def _source(raw: Any) -> tuple[str, str, str]:
     _check(isinstance(raw, dict) and _is_str(raw.get("url")) and _is_str(raw.get("excerpt"))
            and _is_str(raw.get("provider")) and raw["provider"] in PROVIDERS,
            "malformed citation or candidate")
+    _check(usable_url(raw["url"]), "a citation or candidate URL with no host")  # C-10
     return raw["url"], raw["excerpt"], raw["provider"]
 
 

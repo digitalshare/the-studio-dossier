@@ -243,8 +243,12 @@ so it answers the same after an export/import.
   http(s) URL with a valid host, compared with the page's URL as written). With no valid
   Registrant line a page's registrant is its URL's host (when it is not a valid domain:
   as written, lower-cased, without surrounding whitespace, so every page has an origin).
-  `lineage.canonical_origin` makes every origin and `lineage.is_origin` is the one check an
-  import and the journal apply, so the service never writes an origin it cannot load.
+  `lineage.canonical_origin` makes every origin (never cut, however long) and
+  `lineage.is_origin` is the one check an import and the journal apply, so the service
+  never writes an origin it cannot load. A URL with no host (`https:///p`) is not a usable
+  page (C-10): a search hit or research citation with one is skipped, so it makes no
+  candidate, citation or version and is never read as an original; as a Canonical it is
+  invalid; an import holding one is 422.
 - Kind: `own` only when the registrant is the company's domain (with no Kind line, the
   URL's host must be too, H-02); any other page that is or would be `own` is `aggregator`.
   A lookalike states `Kind: own` with a valid Registrant other than its own host.

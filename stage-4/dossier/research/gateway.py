@@ -23,6 +23,7 @@ from web_router import ExtractFailedError, ProviderError, WebRouterError
 from dossier.research import BuildJob
 from dossier.research.kernel import (KERNEL_COST, LOAD_TIMEOUT, MAX_SESSIONS, KernelPool,
                                      KernelUnavailable)
+from dossier.research.lineage import usable_url
 from dossier.research.pages import looks_like_page_text
 
 _MISSING = object()  # a kernel load answered with an error status: no such page
@@ -453,9 +454,11 @@ class Gateway:
         response = await self._attempt(SEARCH_COST[(provider, "lite")], call,
                                        f"search {query!r} via {provider}",
                                        (provider, "search"), retries, reserved=reserved)
+        # a hit whose URL has no host is not a usable page: skipped, at no charge (C-10)
         return [Hit(url=r.url, title=r.title or "", snippet=r.content or r.description or "",
                     provider=provider)
-                for r in (response.results if response is not None else [])]
+                for r in (response.results if response is not None else [])
+                if usable_url(r.url)]
 
     def read_cost(self) -> int:
         """Units one page's browser text is expected to cost now."""
@@ -730,7 +733,8 @@ class Gateway:
         urls: list[str] = []
         for citation in response.citations:
             name = (citation.field or "").removeprefix("$.")
-            if name in fields and citation.url and citation.url not in urls:
+            if (name in fields and citation.url and usable_url(citation.url)
+                    and citation.url not in urls):
                 urls.append(citation.url)
         return urls
 

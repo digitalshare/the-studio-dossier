@@ -339,3 +339,19 @@ def test_an_original_the_build_reads_anyway_is_not_fetched_again():
     assert [u for k, u in router.calls if k == "render"].count(original) == 1
     assert {c.origin for c in result.fields["ceo"]} == {"wire-group.test"}
     assert original in result.pages  # read as evidence: it was due anyway
+
+
+def test_a_url_with_no_host_is_never_a_usable_page():
+    """C-10: a search hit or research citation whose URL has no host is skipped (no read,
+    no charge, no candidate, no version), and such a Canonical is invalid (H-01)."""
+    from dossier.research.lineage import usable_url, valid_canonical
+
+    from test_research import FULL, FakeRouter, _page, calls, run_engine_job
+
+    assert not usable_url("https:///p") and not usable_url("https://:443/p")
+    assert valid_canonical("https:///p") is None
+    router = FakeRouter(FULL + [_page("https:///p", "Acme Robotics was founded in 1999.")])
+    result, spent = run_engine_job(router)
+    assert all(url != "https:///p" for kind, url in router.calls if kind != "search")
+    assert all(usable_url(c.url) for found in result.fields.values() for c in found)
+    assert "https:///p" not in result.pages

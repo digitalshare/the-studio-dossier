@@ -4,6 +4,7 @@ SIGKILL would leave it)."""
 from __future__ import annotations
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -195,7 +196,9 @@ ODD = ["https://my_blog.example.test/post", "https://My_Site.TEST:8443/a", "http
        "https://user:pw@Sub_Domain.example.test/e",
        # whitespace at either end of a host that is not a domain (WI-4.3 B1)
        "https://my_blog.test /p", "https:// lead_space.test/p", "https://nbsp_end.test\xa0/p",
-       "https://\u3000ideo_space.test/p", "https://fs_end.test\x1c/p"]
+       "https://\u3000ideo_space.test/p", "https://fs_end.test\x1c/p",
+       # a 3,000-character host: its origin is kept whole, never cut (C-10)
+       "https://" + "a" * 2990 + "_x.test/p"]
 
 
 def test_origins_from_odd_hosts_survive_export_import_and_restart(data_dir):
@@ -226,6 +229,7 @@ def test_origins_from_odd_hosts_survive_export_import_and_restart(data_dir):
         assert "my_blog.example.test" in origins and "my_site.test" in origins
         assert {"my_blog.test", "lead_space.test", "nbsp_end.test", "ideo_space.test",
                 "fs_end.test"} <= set(origins)  # stripped, so the loader takes them
+        assert "a" * 2990 + "_x.test" in origins
     asyncio.run(body())
 
 
@@ -242,7 +246,8 @@ def test_every_origin_the_engine_can_make_passes_the_one_check():
         host = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 14)))
         origin = canonical_origin(host)
         assert origin is None or is_origin(origin), (host, origin)
-    assert canonical_origin(" \xa0") is None and canonical_origin("x" * 2049) is None
+    assert canonical_origin(" \xa0") is None
+    assert canonical_origin("x_" * 2000) == "x_" * 2000  # no length cap (C-10)
 
 
 async def _with_batch(svc):
@@ -320,3 +325,22 @@ def test_a_restart_never_fails_on_a_batch_counted_past_its_budget(data_dir):
     _close_interrupted(state, dossier, {"started_at": NOW, "spent": 2, "outstanding": 3,
                                         "batch_id": "b_1"})
     assert dossier.spent_completed == 5 and state.batches["b_1"].spent_completed == 10
+
+
+def test_an_import_with_a_hostless_url_is_refused(data_dir):
+    """C-10: a candidate (or citation) whose URL has no host is not a usable page; an
+    imported state holding one is refused with 422, not given an origin."""
+    async def body():
+        a = Service()
+        await a.http.post("/_test/reset", json=FIXTURE)
+        token = (await a.http.post("/auth/login", json={
+            "email": "ada@example.com", "password": "correct horse"})).json()["token"]
+        h = {"Authorization": f"Bearer {token}"}
+        a.engine.results[ACME] = ceo("Dana Ruiz")
+        await a.http.post("/dossiers", json={"domain": ACME}, headers={**h, "Idempotency-Key": "k"})
+        await a.settle()
+        exported = (await a.http.get("/_test/export")).json()
+        assert (await a.http.post("/_test/import", json=exported)).status_code == 204
+        text = json.dumps(exported).replace("https://acme-robotics.test/about", "https:///p")
+        assert (await a.http.post("/_test/import", json=json.loads(text))).status_code == 422
+    asyncio.run(body())
