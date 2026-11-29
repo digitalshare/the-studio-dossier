@@ -97,9 +97,9 @@ def test_a_dead_session_is_replaced_and_flat_text_is_rendered(kernel_env):
     dying, flat = FULL[0]["url"], FULL[1]["url"]
     router = KernelRouter(FULL, die_on={dying}, flat={flat})
     result, _ = run_engine(router)
-    assert ("render", dying) in router.calls  # failed in two sessions: rendered
+    assert ("render", dying) in router.calls  # it killed a session that was not stale
     assert ("render", flat) in router.calls  # text with its line breaks lost: rendered
-    assert router.released >= 2  # dead sessions are released, not reused
+    assert router.released >= 1  # a dead session is released, not reused
     assert set(result.fields)  # the rendered text still made candidates
 
 
@@ -450,3 +450,94 @@ def test_c07_queued_reads_give_way_to_an_earlier_pages_render(failure):
     first_unread = marks.find("-")
     assert first_unread < 0 or "K" not in marks[first_unread:] and "n" not in marks[first_unread:]
     assert budget.spent <= 24 and budget.reserved == 0 and not budget._held  # noqa: SLF001
+
+
+def _session_harness(goto, units, sessions_idle=0, idle_goto=None):
+    """A Gateway over a fake kernel whose loads run ``goto(url)``; ``sessions_idle``
+    sessions sit idle at the start and load with ``idle_goto`` (stale ones)."""
+    import time
+
+    from dossier.research import BuildJob
+    from dossier.research.gateway import Budget, Gateway
+    from dossier.research.kernel import KernelPool
+
+    class Handle:
+        def __init__(self, load):
+            self.load = load
+
+        async def goto(self, url, timeout=None):
+            return await self.load(url)
+
+        async def read(self, format="text", timeout=None):
+            return SimpleNamespace(content="Kind: news\n\nAcme Robotics was founded in 2014.")
+
+        async def release(self):
+            pass
+
+    class Router:
+        opened = 0
+
+        async def open_browser(self, provider):
+            Router.opened += 1
+            return Handle(goto)
+
+        async def extract(self, url, **kwargs):
+            await asyncio.sleep(0.05)
+            return SimpleNamespace(documents=[SimpleNamespace(content="Acme Robotics x.")])
+
+    job = BuildJob(domain="acme-robotics.test", previous={}, record_spend=lambda u: None)
+    router = Router()
+    pool = KernelPool(router)
+    pool._load_times.extend([0.05] * 5)  # noqa: SLF001
+    pool._idle = [Handle(idle_goto) for _ in range(sessions_idle)]  # noqa: SLF001
+    pool._open = sessions_idle  # noqa: SLF001
+    gw = Gateway(router, job, time.monotonic() + 270, 30.0, False, True,
+                 asyncio.Semaphore(256), pool)
+    gw._answer_times = [0.5]  # noqa: SLF001
+    gw.budget = Budget(job, units)
+    return gw, router
+
+
+def test_a_page_that_kills_its_session_renders_in_its_turn():
+    """A load that dies at once on a session that did not sit idle is the page's doing, not
+    a stale session: it renders at once, ahead of later pages (which give way, C-07), rather
+    than queue again behind them and be priced out."""
+    from dossier.research.gateway import CallFailed
+
+    async def load(url):
+        await asyncio.sleep(0.05)
+        if url == "u4":
+            raise RuntimeError("session gone")
+        return SimpleNamespace(status_code=200)
+
+    async def body():
+        gw, _ = _session_harness(load, 14)
+
+        async def one(i):
+            try:
+                return "K" if (await gw.read_page(f"u{i}"))[1] == "kernel" else "n"
+            except CallFailed:
+                return "-"
+        return "".join(await asyncio.gather(*(one(i) for i in range(16))))
+    marks = asyncio.run(body())
+    assert marks[4] == "n", marks
+    first_unread = marks.find("-")
+    assert first_unread > 4 and "K" not in marks[first_unread:], marks
+
+
+def test_stale_idle_sessions_are_passed_over_for_a_fresh_one():
+    """Sessions that sat idle may have gone stale and fail at once: the read tries the next
+    session, so it is still read through kernel."""
+    async def stale(url):
+        raise RuntimeError("session expired")
+
+    async def fresh(url):
+        await asyncio.sleep(0.01)
+        return SimpleNamespace(status_code=200)
+
+    async def body():
+        gw, router = _session_harness(fresh, 5, sessions_idle=3, idle_goto=stale)
+        _, provider = await gw.read_page("u0")
+        return provider, router.opened, gw.budget.spent
+    provider, opened, spent = asyncio.run(body())
+    assert (provider, opened, spent) == ("kernel", 1, 1)

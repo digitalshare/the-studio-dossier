@@ -18,6 +18,7 @@ import logging
 import math
 import os
 import time
+import weakref
 from collections import deque
 from typing import Any
 
@@ -52,6 +53,9 @@ class KernelPool:
         self._no_open_until = 0.0  # after a 429 on open: use open sessions, open none (N2)
         self._load_times: deque[float] = deque(maxlen=50)
         self._last_used: dict[int, float] = {}
+        self._queued_at: weakref.WeakKeyDictionary[asyncio.Future[Any], float] = \
+            weakref.WeakKeyDictionary()  # when each waiting read first asked for a session
+        self._from_idle: set[int] = set()  # sessions handed out after resting idle
 
     def usable(self) -> bool:
         return time.monotonic() >= self._rest_until
@@ -73,17 +77,22 @@ class KernelPool:
             return 0.0
         return math.ceil((len(self._waiters) + 1) / MAX_SESSIONS) * load_time
 
-    async def acquire(self, wait_limit: float) -> Any:
+    async def acquire(self, wait_limit: float, queued_at: float | None = None) -> Any:
         """A session for one load: an idle one, a newly opened one while fewer than
         ``MAX_SESSIONS`` are open, or the next one given back, waiting at most
-        ``wait_limit`` seconds. The caller must hand it back with ``give_back`` on every
-        exit. Cancellation never loses a session: one handed over meanwhile goes back."""
-        deadline = time.monotonic() + wait_limit
+        ``wait_limit`` seconds. Waiting reads are served in the order they first asked
+        (``queued_at``), so a read trying again after a failed session keeps its place. The
+        caller must hand it back with ``give_back`` on every exit. Cancellation never loses
+        a session: one handed over meanwhile goes back."""
+        now = time.monotonic()
+        deadline, queued_at = now + wait_limit, now if queued_at is None else queued_at
         while True:
             if not self.usable():
                 raise KernelUnavailable("kernel is resting after a refused open")
             if self._idle:
-                return self._idle.pop()
+                handle = self._idle.pop()
+                self._from_idle.add(id(handle))
+                return handle
             if self._can_open():
                 self._open += 1
                 try:
@@ -100,7 +109,10 @@ class KernelPool:
             if left <= 0:
                 raise KernelUnavailable("no kernel session free in time")
             waiter = asyncio.get_running_loop().create_future()
-            self._waiters.append(waiter)
+            self._queued_at[waiter] = queued_at
+            later = [i for i, w in enumerate(self._waiters)
+                     if self._queued_at.get(w, 0.0) > queued_at]
+            self._waiters.insert(later[0] if later else len(self._waiters), waiter)
             try:
                 await asyncio.wait({waiter}, timeout=left)
             except asyncio.CancelledError:
@@ -152,8 +164,13 @@ class KernelPool:
         for _ in range(max(0, MAX_SESSIONS - self._open)):
             self._wake_one(None)
 
+    def rested(self, handle: Any) -> bool:
+        """Whether ``handle`` sat idle before this load (so it may have gone stale)."""
+        return id(handle) in self._from_idle
+
     def give_back(self, handle: Any, healthy: bool, took: float | None = None) -> None:
         """Return a session after one load; an unhealthy one is released and not reused."""
+        self._from_idle.discard(id(handle))
         if took is not None:
             self._load_times.append(took)
         if not healthy:

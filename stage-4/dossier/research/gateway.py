@@ -544,10 +544,12 @@ class Gateway:
         left = min(FAST_CUTOFF - self.elapsed(), last_call)
         return left - RENDER_FALLBACK - self.median_answer() - self._kernel_load_time()
 
-    async def _acquire_unless_evicted(self, pool: KernelPool, evicted: asyncio.Event) -> Any:
+    async def _acquire_unless_evicted(self, pool: KernelPool, evicted: asyncio.Event,
+                                      queued_at: float) -> Any:
         """A session, or ``_EVICTED`` when the read gave its unit up while it waited (any
         session handed over meanwhile goes back). Raises KernelUnavailable."""
-        acquiring = asyncio.ensure_future(pool.acquire(max(0.0, self._queue_wait_limit())))
+        acquiring = asyncio.ensure_future(
+            pool.acquire(max(0.0, self._queue_wait_limit()), queued_at))
         giving_up = asyncio.ensure_future(evicted.wait())
         try:
             await asyncio.wait({acquiring, giving_up}, return_when=asyncio.FIRST_COMPLETED)
@@ -567,9 +569,10 @@ class Gateway:
                                ticket: int, evicted: asyncio.Event) -> Any:
         """Text, ``_MISSING``, ``_EVICTED`` or None; ``load["charged"]`` once a served load
         is charged."""
+        queued_at = time.monotonic()  # a retry keeps the read's place among waiting reads
         for _ in range(MAX_SESSIONS + 1):  # past every stale session to a fresh one
             try:
-                handle = await self._acquire_unless_evicted(pool, evicted)
+                handle = await self._acquire_unless_evicted(pool, evicted, queued_at)
             except KernelUnavailable as exc:
                 log.info("%s: %s", url, exc)
                 return None
@@ -616,9 +619,9 @@ class Gateway:
                 log.info("kernel session failed on %s: %s", url, exc)
                 if load["charged"]:
                     return None  # served but unread: render it
-                if time.monotonic() - started > STALE_FAILURE_SECONDS:
-                    # It died during the load, not at once as a stale session does: render
-                    # now, in the page's turn, rather than queue again behind later pages.
+                if not pool.rested(handle) or time.monotonic() - started > STALE_FAILURE_SECONDS:
+                    # Only a session that sat idle can have gone stale, and then it fails at
+                    # once; otherwise the page itself failed it: render now, in its turn.
                     return None
             finally:
                 pool.give_back(handle, healthy=healthy, took=time.monotonic() - started)

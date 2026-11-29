@@ -355,8 +355,10 @@ rejected text, or an original's fetch for that page. The unit leaves the build b
 the batch pool together, and the read leaves the queue unread; nothing is sent without a
 reserved unit. So a failed read's render keeps its turn: no lower-priority page is read
 with the units it needs, unless those units were already charged or sent (C-07 (b)). A
-session that fails within 0.25 s of a load was stale: the read tries a fresh one; one that
-dies later in the load sends the page to a render at once. Once kernel serves a page, its
+session that sat idle and fails within 0.25 s of a load was stale: the read tries the next
+one, keeping its place among the waiting reads (the pool serves them in the order they
+first asked). A session that was not idle, or that dies later in the load, failed because
+of the page: it is rendered at once, in its turn. Once kernel serves a page, its
 unit is charged and its claim ends. When the last session ends during the 1.1 s
 pause after a 429, the reads waiting for one are woken when the pause ends. A read
 is charged once a page was served (even if reading its text then fails). A page kernel
