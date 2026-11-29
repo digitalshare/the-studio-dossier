@@ -31,12 +31,14 @@ HOSTS = [
     ("double-dot", "a..b"), ("upper-www-dot", "WWW.Upper.TEST."), ("ipv4", "192.0.2.7"),
     ("hyphen-edges", "-bad-.test"), ("port-and-user", "user@blog.test:8443"),
     ("bad-port", "blog.test:99999"), ("open-bracket", "[2001:db8::1"),
+    ("empty-host", ""),                    # Canonical "https:///p"
+    ("long-3000", "a" * 2990 + ".test"),
 ]
 IN_URL = ["my_blog.test", "WWW.Upper.TEST.", "[2001:db8::1]", "bücher.test", "a..b",
           "192.0.2.7",
           # whitespace in a page URL's host (supervisor's WI-4.3 B1)
           "my_blog.test ", " my_blog.test", "my_blog.test ", "　my_blog.test",
-          "my_blog.test\x1c"]
+          "my_blog.test\x1c", "a" * 2990 + ".test"]
 
 
 def companies():
