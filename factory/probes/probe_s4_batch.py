@@ -247,6 +247,7 @@ def one_provider_failing(x):
                 missing = [(f, want[f]["value"]) for f in FIELDS4 if want[f]["value"] is not None and body["fields"][f]["value"] is None]
                 x.ok(not missing, f"{provider} {methods} {mode} {d}: reachable fields unknown {missing}")
                 x.ok(mode == "rate_limit" or took <= 10, f"{provider} {mode} {d}: {took:.1f}s")
+                print(f"     {provider:11} {mode:10} {d:22} {body['state']} in {took:.2f}s")
             log = x.mock.log()
             x.ok(all(c["cost"] == 0 for c in log if c["status"] in (429, 500)), f"{provider}: a refused call cost units")
             x.ok(sum(c["cost"] for c in log) == sum(x.svc.dossier(x.token, d)["spent_units"] for d in
@@ -271,6 +272,7 @@ def every_provider_failing(x):
         body = x.svc.settle(x.token, d, 90)
         took = time.monotonic() - started
         x.ok(body["state"] == "failed" and took <= 10, f"refresh with all failing: {body['state']} in {took:.1f}s")
+        print(f"     every provider {mode}: refresh {body['state']} in {took:.2f}s")
         x.ok(body["spent_units"] == good["spent_units"], "refused calls cost units")
         x.ok({f: v["value"] for f, v in body["fields"].items()} == {f: v["value"] for f, v in good["fields"].items()},
              "a failed build changed the fields")
@@ -280,6 +282,7 @@ def every_provider_failing(x):
         took = time.monotonic() - started
         x.ok(done["spent_units"] == 0 and all(i["state"] == "failed" for i in done["dossiers"]) and took <= 10,
              f"batch with all failing: {done} in {took:.1f}s")
+        print(f"     every provider {mode}: batch of 5 {done['state']} in {took:.2f}s")
 
 
 def main():
