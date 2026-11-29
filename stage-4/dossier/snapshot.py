@@ -25,13 +25,12 @@ from typing import Any
 from dossier.clock import format_rfc3339, parse_date, parse_rfc3339, utc_date
 from dossier.domains import is_valid_host
 from dossier.errors import invalid
-from dossier.domains import normalise_domain
 from dossier.research import (ALL_FIELDS, EXEC_TITLES, EXECUTIVES, FIELD_NAMES, INTEGER_FIELDS,
                               INVESTORS, KINDS, PROVIDERS, Candidate, Candidates, Pages)
 from dossier.research.lineage import url_host
 from dossier.research.selection import field_view, rank
 from dossier.research.support import HEADCOUNT_RANGES
-from dossier.store import Dossier, State, StoredResponse, User
+from dossier.store import Batch, Dossier, State, StoredResponse, User
 from dossier.timeline import (BuildRecord, FeedEntry, HistoryEntry, citations_of, identity)
 
 TRACK = "dossier"
@@ -80,6 +79,12 @@ def build_doc(build: BuildRecord) -> dict[str, Any]:
     return _build_json(build)
 
 
+def batch_doc(batch: Batch) -> dict[str, Any]:
+    return {"id": batch.id, "owner": batch.owner, "budget_units": batch.budget_units,
+            "domains": list(batch.domains), "started": list(batch.started),
+            "spent_units": batch.spent_completed}
+
+
 def feed_doc(entry: FeedEntry) -> dict[str, Any]:
     return {"seq": entry.seq, "domain": entry.domain, "field": entry.field, "type": entry.type,
             "from": entry.before, "to": entry.after, "true_from": entry.true_from,
@@ -118,6 +123,11 @@ def export_state(state: State, clock_now: datetime | None = None) -> dict[str, A
             "next_seq": state.next_seq,
             "next_build_seq": state.next_build_seq,
             "clock": _time(clock_now),  # carried for completeness; import never applies it
+            # stage 4: the explicit mark of this shape (ruling H-15), and the batches (a
+            # running build is left out, so every exported batch is done)
+            "stage": 4,
+            "batches": [batch_doc(b) for b in state.batches.values()],
+            "next_batch_seq": state.next_batch_seq,
         },
     }
 
@@ -201,7 +211,7 @@ def _source(raw: Any) -> tuple[str, str, str]:
     return raw["url"], raw["excerpt"], raw["provider"]
 
 
-def _candidate(name: str, c: Any, stage3: bool) -> Candidate:
+def _candidate(name: str, c: Any, shape: int) -> Candidate:
     url, excerpt, provider = _source(c)
     kind, published = c.get("kind"), c.get("published_at")
     _check(kind is None or (_is_str(kind) and kind in KINDS), "candidate kind")
@@ -209,32 +219,40 @@ def _candidate(name: str, c: Any, stage3: bool) -> Candidate:
            "candidate published_at")
     title = c.get("title")
     if name == EXECUTIVES:
-        _check(stage3 and title in EXEC_TITLES, "an executives candidate needs its title")
+        _check(shape >= 3 and title in EXEC_TITLES, "an executives candidate needs its title")
     else:
         _check(title is None, "only executives candidates have a title")
     # A stage-2 candidate's true_from follows from its page's Published time (C-01).
-    true_from = (_date_or_none(c.get("true_from"), "candidate true_from") if stage3
+    true_from = (_date_or_none(c.get("true_from"), "candidate true_from") if shape >= 3
                  else utc_date(published))
-    # Stage 4: its origin as exported; an export that records none gives its URL's host
-    # (ruling H-14).
-    origin = c.get("origin")
-    _check(origin is None or (_is_str(origin) and normalise_domain(origin) == origin),
-           "candidate origin")
+    # A stage-4 export records each candidate's origin; where an export records none (an
+    # earlier one never does), its URL's host stands in (ruling H-14).
+    origin = c.get("origin") if shape >= 4 else None
+    _check(origin is None or (_is_str(origin) and origin == origin.strip().lower()
+                              and origin != ""), "candidate origin")
+    origin = origin or url_host(url)
     return Candidate(value=_value("ceo" if title else name, c.get("value")), url=url,
                      excerpt=excerpt, provider=provider, kind=kind, published_at=published,
-                     true_from=true_from, title=title, origin=origin or url_host(url))
+                     true_from=true_from, title=title, origin=origin)
 
 
-def _candidates(name: str, raw: Any, stage3: bool) -> tuple[Candidate, ...]:
+def _fields_of(shape: int) -> tuple[str, ...]:
+    """The fields an export of each shape holds."""
+    if shape >= 4:
+        return ALL_FIELDS
+    return (*FIELD_NAMES, EXECUTIVES) if shape == 3 else FIELD_NAMES
+
+
+def _candidates(name: str, raw: Any, shape: int) -> tuple[Candidate, ...]:
     """A field's candidates: a stage-2 or stage-3 field's own, or a stage-1 field's value
     and citations (one candidate per cited URL, of unknown kind and time)."""
-    _check(name in (ALL_FIELDS if stage3 else FIELD_NAMES), f"unknown field {name!r}")
+    _check(name in _fields_of(shape), f"unknown field {name!r}")
     _check(isinstance(raw, dict), "a field must be an object")
     if "candidates" in raw:
         items = raw["candidates"]
         _check(isinstance(items, list), "`candidates` must be a list")
-        return tuple(_candidate(name, c, stage3) for c in items)
-    _check(not stage3, "a field must hold its candidates")
+        return tuple(_candidate(name, c, shape) for c in items)
+    _check(shape < 3, "a field must hold its candidates")
     value = _value(name, raw.get("value"))
     citations = raw.get("citations")
     _check(isinstance(citations, list) and len(citations) > 0, "a known field needs citations")
@@ -248,9 +266,9 @@ def _candidates(name: str, raw: Any, stage3: bool) -> tuple[Candidate, ...]:
     return tuple(found)
 
 
-def _fields(raw: Any, stage3: bool) -> Candidates:
+def _fields(raw: Any, shape: int) -> Candidates:
     _check(isinstance(raw, dict), "fields must be an object")
-    return {name: found for name, f in raw.items() if (found := _candidates(name, f, stage3))}
+    return {name: found for name, f in raw.items() if (found := _candidates(name, f, shape))}
 
 
 def _dossier_base(raw: dict[str, Any]) -> Dossier:
@@ -270,7 +288,7 @@ def _dossier_base(raw: dict[str, Any]) -> Dossier:
 def _earlier_dossier(raw: dict[str, Any], state: State) -> Dossier:
     """A dossier from a stage-1 or stage-2 export: one ready build at researched_at (C-01)."""
     dossier = _dossier_base(raw)
-    fields = _fields(raw.get("fields"), stage3=False)
+    fields = _fields(raw.get("fields"), shape=2)
     _check(dossier.researched_at is not None or not fields,
            "a dossier with candidates needs researched_at (their retrieved_at)")
     dossier.imported_spent = dossier.spent_completed
@@ -298,7 +316,8 @@ def _earlier_dossier(raw: dict[str, Any], state: State) -> Dossier:
     return dossier
 
 
-def _stage3_dossier(raw: dict[str, Any]) -> Dossier:
+def _stage3_dossier(raw: dict[str, Any], shape: int) -> Dossier:
+    """A dossier of a stage-3 or stage-4 export (``shape``), builds and history included."""
     dossier = _dossier_base(raw)
     imported = raw.get("imported_spent")
     _check(_is_int(imported) and 0 <= imported <= dossier.spent_completed, "imported_spent")
@@ -320,7 +339,7 @@ def _stage3_dossier(raw: dict[str, Any]) -> Dossier:
                    and p.get("provider") in PROVIDERS, "build page")
             pages[p["url"]] = (_date_or_none(p.get("true_from"), "page true_from"),
                                p["provider"])
-        fields = _fields(b.get("fields"), stage3=True)
+        fields = _fields(b.get("fields"), shape)
         _check(b["outcome"] == "ready" or (not fields and not pages),
                "a failed build gathered nothing")
         dossier.builds.append(BuildRecord(seq=b["seq"], time=_moment(b.get("time"), "build time"),
@@ -335,8 +354,7 @@ def _stage3_dossier(raw: dict[str, Any]) -> Dossier:
     dossier.fields = ready[-1].fields if ready else {}
     history = raw.get("history")
     # A stage-3 export has no investors (stage 4, Upgrades): no history entry for them.
-    _check(isinstance(history, dict) and set(history) in (
-        set(ALL_FIELDS), set(ALL_FIELDS) - {INVESTORS}), "history")
+    _check(isinstance(history, dict) and set(history) == set(_fields_of(shape)), "history")
     history = {INVESTORS: [], **history}
     seqs = {b.seq for b in dossier.builds}
     for name in ALL_FIELDS:
@@ -364,7 +382,28 @@ def _stage3_dossier(raw: dict[str, Any]) -> Dossier:
 
 
 def dossier_from_doc(doc: dict[str, Any]) -> Dossier:
-    return _stage3_dossier(doc)
+    """A dossier as the journal keeps it (the stage-4 export shape)."""
+    return _stage3_dossier(doc, shape=4)
+
+
+def batch_from_doc(b: Any, state: State | None = None) -> Batch:
+    """A batch of a stage-4 export (or the journal); checked against ``state`` when given."""
+    _check(isinstance(b, dict) and _is_str(b.get("id")) and 0 < len(b["id"]) <= 64, "batch id")
+    budget, spent = b.get("budget_units"), b.get("spent_units")
+    _check(_is_int(budget) and 1 <= budget <= 100_000, "batch budget_units")
+    _check(_is_int(spent) and 0 <= spent <= budget, "batch spent_units")
+    domains, started = b.get("domains"), b.get("started")
+    _check(isinstance(domains, list) and 0 < len(domains) <= 50
+           and all(_is_str(d) and is_valid_host(d) for d in domains)
+           and len(set(domains)) == len(domains), "batch domains")
+    _check(isinstance(started, list) and all(d in domains for d in started)
+           and len(set(started)) == len(started), "batch started")
+    _check(_is_str(b.get("owner")), "batch owner")
+    if state is not None:
+        _check(b["owner"] in state.users, "batch owner")
+        _check(all(d in state.dossiers for d in domains), "batch domains")
+    return Batch(id=b["id"], owner=b["owner"], budget_units=budget, domains=list(domains),
+                 started=list(started), spent_completed=spent)
 
 
 def feed_from_doc(e: dict[str, Any]) -> FeedEntry:
@@ -396,7 +435,11 @@ def import_state(envelope: dict[str, Any]) -> State:
                and t["user_id"] in state.users,
                "malformed token")
         state.tokens[t["token"]] = t["user_id"]
-    stage3 = "feed" in raw
+    _check(raw.get("stage", 4) == 4, "`stage` must be 4")
+    shape = 4 if "stage" in raw else 3 if "feed" in raw else 2  # H-15
+    _check(shape == 4 or ("batches" not in raw and "next_batch_seq" not in raw),
+           "only a stage-4 export holds batches")
+    stage3 = shape >= 3
     if stage3:
         _check(_is_int(raw.get("next_seq")) and raw["next_seq"] >= 1
                and _is_int(raw.get("next_build_seq")) and raw["next_build_seq"] >= 1,
@@ -405,7 +448,7 @@ def import_state(envelope: dict[str, Any]) -> State:
     ids: set[str] = set()
     for d in _list_of_objects(raw, "dossiers"):
         _check(("builds" in d) == stage3, "every dossier of one export has the same shape")
-        dossier = _stage3_dossier(d) if stage3 else _earlier_dossier(d, state)
+        dossier = _stage3_dossier(d, shape) if stage3 else _earlier_dossier(d, state)
         _check(dossier.id not in ids and dossier.domain not in state.dossiers,
                "duplicate dossier")
         _check(all(b.seq < state.next_build_seq for b in dossier.builds), "build seq")
@@ -420,6 +463,14 @@ def import_state(envelope: dict[str, Any]) -> State:
                    and e.get("type") in ("change", "correction"), "feed entry")
             last = e["seq"]
             state.feed.append(feed_from_doc(e))
+    if shape == 4:
+        seq = raw.get("next_batch_seq")
+        _check(_is_int(seq) and seq >= 1, "next_batch_seq")
+        state.next_batch_seq = seq
+        for b in _list_of_objects(raw, "batches"):
+            batch = batch_from_doc(b, state)
+            _check(batch.id not in state.batches, "duplicate batch")
+            state.batches[batch.id] = batch
     for r in _list_of_objects(raw, "responses"):
         scope = (r.get("user_id"), r.get("key"), r.get("method"), r.get("path"))
         _check(all(_is_str(p) for p in scope) and scope[0] in state.users

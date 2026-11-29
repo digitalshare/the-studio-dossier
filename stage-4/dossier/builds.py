@@ -36,18 +36,24 @@ def start_build(state: State, dossier: Dossier, at: datetime, engine: ResearchEn
 
 async def _run(state: State, dossier: Dossier, run: RunningBuild, engine: ResearchEngine,
                batch: Batch | None) -> None:
+    def save() -> None:
+        if state.journal is not None and dossier.build is run:
+            state.journal.save_spend(dossier)  # a replaced state has no journal
+
     def record_spend(units: int) -> None:
         if units < 0:  # a cost once recorded is never refunded (spent_units never falls)
             raise ValueError("spend must not be negative")
         run.spent += units
-        if batch is not None:
-            batch.spent += units
-        if state.journal is not None and dossier.build is run:
-            state.journal.save_spend(dossier)  # on disk as charged (G-09); a replaced
-                                               # state has no journal and writes nothing
+        save()  # with the outstanding units it settles (H-13)
+
+    def record_outstanding(delta: int, now: bool) -> None:
+        run.outstanding += delta
+        if now:
+            save()  # before the call goes (H-13)
 
     job = BuildJob(domain=dossier.domain, previous=dict(dossier.fields), record_spend=record_spend,
-                   known_pages=_known_pages(dossier), pool=batch.pool if batch else None)
+                   known_pages=_known_pages(dossier), pool=batch.pool if batch else None,
+                   record_outstanding=record_outstanding)
     try:
         result = await asyncio.wait_for(engine.research(job), BUILD_DEADLINE_SECONDS)
     except asyncio.TimeoutError:
@@ -82,10 +88,14 @@ def finish(state: State, dossier: Dossier, run: RunningBuild, result: ResearchRe
                          outcome="ready" if result.succeeded else "failed", spent=run.spent)
     state.next_build_seq += 1
     dossier.build = None
+    batch = state.batches.get(run.batch_id) if run.batch_id else None
+    if batch is not None:
+        batch.spent_completed += run.spent
+    batches = [batch] if batch is not None else []
     if not result.succeeded:
         dossier.outcome = "failed"
         dossier.builds.append(record)
-        state.persist(dossiers=[dossier])
+        state.persist(dossiers=[dossier], batches=batches)
         return
     record.fields, record.pages = dict(result.fields), dict(result.pages)
     first = not dossier.has_ready_build()
@@ -113,4 +123,4 @@ def finish(state: State, dossier: Dossier, run: RunningBuild, result: ResearchRe
                                    run.started_at))
             state.next_seq += 1
     state.feed.extend(added)
-    state.persist(dossiers=[dossier], feed=added)
+    state.persist(dossiers=[dossier], feed=added, batches=batches)

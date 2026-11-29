@@ -37,6 +37,7 @@ class RunningBuild:
     started_at: datetime  # the build's time: the clock when its request was received
     spent: int = 0        # units of the provider calls this build has made so far
     batch_id: str | None = None  # the batch that started it (stage 4), if any
+    outstanding: int = 0  # units of its calls sent and not yet answered (ruling H-13)
 
 
 @dataclass
@@ -83,13 +84,14 @@ class Dossier:
 @dataclass
 class Batch:
     """Stage 4: companies researched under one shared budget. ``started`` are the domains
-    whose first build the batch started; ``spent`` is what those builds' calls cost."""
+    whose first build the batch started; ``spent_completed`` is what those builds that have
+    ended cost (a running one's spend is its dossier's, see ``State.batch_spent``)."""
     id: str
     owner: str
     budget_units: int
     domains: list[str]
     started: list[str]
-    spent: int = 0
+    spent_completed: int = 0
     pool: BudgetPool | None = field(default=None, compare=False, repr=False)  # while running
 
 
@@ -160,11 +162,18 @@ class State:
         self.dossiers[domain] = dossier
         return dossier
 
+    def _batch_runs(self, batch: Batch) -> list[RunningBuild]:
+        return [d.build for domain in batch.started if (d := self.dossiers.get(domain))
+                and d.build is not None and d.build.batch_id == batch.id]
+
     def batch_state(self, batch: Batch) -> str:
         """``running`` while any build the batch started runs, then ``done`` (H-11)."""
-        running = any((d := self.dossiers.get(domain)) is not None and d.build is not None
-                      and d.build.batch_id == batch.id for domain in batch.started)
-        return "running" if running else "done"
+        return "running" if self._batch_runs(batch) else "done"
+
+    def batch_spent(self, batch: Batch) -> int:
+        """What the batch's builds' calls cost: those that ended, and those still running
+        (settled units only, so it never falls)."""
+        return batch.spent_completed + sum(run.spent for run in self._batch_runs(batch))
 
     def cancel_builds(self) -> None:
         for task in list(self.tasks):

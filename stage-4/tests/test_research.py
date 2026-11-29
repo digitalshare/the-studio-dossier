@@ -139,10 +139,15 @@ class FakeRouter:
 
 
 def run_engine(router, previous=None, settings=None):
+    return run_engine_job(router, previous, settings)
+
+
+def run_engine_job(router, previous=None, settings=None, **job_args):
     engine = WebEngine(settings or Settings())
     engine._router = router  # noqa: SLF001 - inject the fake instead of building WebRouter
     spent = []
-    job = BuildJob(domain="acme-robotics.test", previous=previous or {}, record_spend=spent.append)
+    job = BuildJob(domain="acme-robotics.test", previous=previous or {}, record_spend=spent.append,
+                   **job_args)
     result = asyncio.run(engine.research(job))
     return result, sum(spent)
 

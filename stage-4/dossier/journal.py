@@ -8,14 +8,16 @@ transaction before it answers, and between the change and the commit there is no
 ``await``, so the disk never holds a state the service did not have. If a commit fails the
 process stops, so a restart serves what the disk holds rather than memory it lacks.
 
-What is kept: users, tokens, stored idempotent responses, each dossier (its stage-3 export
-without the builds, plus the running build's start and its spend, saved at each charge),
-each completed build as its own row (written once), the change feed and its counters, and
-the clock once reset or ``POST /_test/clock`` has set it. Reset and import rewrite
-everything in one transaction. On start the service loads it all; a build that was running
-at the stop is logged as a failed build at its own time with what it had spent, without
-changing the dossier's outcome (ruling G-09 as clarified), and the clock reads what it read
-before (restart only: import never sets it).
+What is kept: users, tokens, stored idempotent responses, each dossier (its export without
+the builds, plus the running build's start, batch, spend and outstanding units), each
+completed build as its own row (written once), the change feed and its counters, batches
+(stage 4), and the clock once reset or ``POST /_test/clock`` has set it. A call's units are
+saved as outstanding before it is sent and settled with its answer in one write (ruling
+H-13). Reset and import rewrite everything in one transaction. On start the service loads
+it all; a build that was running at the stop ends ``failed`` at once (ruling H-12): logged
+at its own time with what it had spent plus its outstanding units, counted in its dossier
+and its batch, its dossier's fields as they were; and the clock reads what it read before
+(restart only: import never sets it).
 """
 from __future__ import annotations
 
@@ -27,7 +29,7 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from dossier.clock import format_rfc3339, parse_rfc3339
-from dossier.store import Dossier, IdempotencyScope, State, StoredResponse, User
+from dossier.store import Batch, Dossier, IdempotencyScope, State, StoredResponse, User
 from dossier.timeline import BuildRecord, FeedEntry
 
 log = logging.getLogger("dossier.journal")
@@ -42,6 +44,7 @@ CREATE TABLE IF NOT EXISTS dossiers (domain TEXT PRIMARY KEY, doc TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS builds (domain TEXT NOT NULL, seq INTEGER NOT NULL,
                                    doc TEXT NOT NULL, PRIMARY KEY (domain, seq));
 CREATE TABLE IF NOT EXISTS feed (seq INTEGER PRIMARY KEY, doc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS batches (id TEXT PRIMARY KEY, doc TEXT NOT NULL);
 """
 
 
@@ -64,35 +67,33 @@ class Journal:
     def commit(self, state: State, *, users: Iterable[User] = (),
                tokens: Iterable[str] = (), responses: Iterable[IdempotencyScope] = (),
                dossiers: Iterable[Dossier] = (), feed: Iterable[FeedEntry] = (),
-               clock: datetime | None = None) -> None:
+               batches: Iterable[Batch] = (), clock: datetime | None = None) -> None:
         """Write what a request changed, with the counters, in one transaction."""
         with _transaction(self._db) as db:
-            self._write(db, state, users, tokens, responses, dossiers, feed, clock)
+            self._write(db, state, users, tokens, responses, dossiers, feed, batches, clock)
 
     def save_spend(self, dossier: Dossier) -> None:
-        """A running build's spend, saved as it is charged (one small update)."""
-        run = dossier.build
-        if run is None:
+        """A running build's spend and outstanding units (one small update)."""
+        if dossier.build is None:
             return
         with _transaction(self._db) as db:
-            db.execute("UPDATE dossiers SET running = ? WHERE domain = ?", (json.dumps(
-                {"started_at": format_rfc3339(run.started_at), "spent": run.spent}),
-                dossier.domain))
+            db.execute("UPDATE dossiers SET running = ? WHERE domain = ?",
+                       (_running_doc(dossier), dossier.domain))
 
     def replace(self, state: State, clock: datetime | None) -> None:
         """Reset or import: the whole state at once (and the clock for a reset)."""
         with _transaction(self._db) as db:
-            for table in ("users", "tokens", "responses", "dossiers", "builds", "feed"):
+            for table in ("users", "tokens", "responses", "dossiers", "builds", "feed", "batches"):
                 db.execute(f"DELETE FROM {table}")
             db.execute("DELETE FROM meta WHERE key != 'clock'")
             self._write(db, state, state.users.values(), state.tokens, state.responses,
-                        state.dossiers.values(), state.feed, clock)
+                        state.dossiers.values(), state.feed, state.batches.values(), clock)
 
     def _write(self, db: sqlite3.Connection, state: State, users: Iterable[User],
                tokens: Iterable[str], responses: Iterable[IdempotencyScope],
-               dossiers: Iterable[Dossier], feed: Iterable[FeedEntry],
+               dossiers: Iterable[Dossier], feed: Iterable[FeedEntry], batches: Iterable[Batch],
                clock: datetime | None) -> None:
-        from dossier.snapshot import build_doc, dossier_doc, feed_doc  # disk shape = export
+        from dossier.snapshot import batch_doc, build_doc, dossier_doc, feed_doc  # = export
 
         for user in users:
             db.execute("INSERT OR REPLACE INTO users VALUES (?, ?)", (user.id, json.dumps(
@@ -107,9 +108,7 @@ class Journal:
                        json.dumps({"request": stored.request, "status": stored.status,
                                    "body": stored.body})))
         for dossier in dossiers:
-            run = dossier.build
-            running = None if run is None else json.dumps(
-                {"started_at": format_rfc3339(run.started_at), "spent": run.spent})
+            running = None if dossier.build is None else _running_doc(dossier)
             doc = dossier_doc(dossier)
             del doc["builds"]  # each build is its own row, written once
             db.execute("INSERT OR REPLACE INTO dossiers VALUES (?, ?, ?)",
@@ -121,8 +120,12 @@ class Journal:
         for entry in feed:
             db.execute("INSERT OR REPLACE INTO feed VALUES (?, ?)",
                        (entry.seq, json.dumps(feed_doc(entry))))
+        for batch in batches:
+            db.execute("INSERT OR REPLACE INTO batches VALUES (?, ?)",
+                       (batch.id, json.dumps(batch_doc(batch))))
         db.execute("INSERT OR REPLACE INTO meta VALUES ('counters', ?)", (json.dumps(
-            {"next_seq": state.next_seq, "next_build_seq": state.next_build_seq}),))
+            {"next_seq": state.next_seq, "next_build_seq": state.next_build_seq,
+             "next_batch_seq": state.next_batch_seq}),))
         if clock is not None:
             db.execute("INSERT OR REPLACE INTO meta VALUES ('clock', ?)",
                        (format_rfc3339(clock),))
@@ -132,7 +135,7 @@ class Journal:
     def load(self) -> tuple[State, datetime | None]:
         """The state as last committed, and the clock if it was ever set. A build that was
         running at the stop is closed as failed (and that is committed at once)."""
-        from dossier.snapshot import dossier_from_doc, feed_from_doc
+        from dossier.snapshot import batch_from_doc, dossier_from_doc, feed_from_doc
 
         db = self._db
         state = State()
@@ -140,6 +143,7 @@ class Journal:
         counters = json.loads(meta.get("counters", "{}"))
         state.next_seq = counters.get("next_seq", 1)
         state.next_build_seq = counters.get("next_build_seq", 1)
+        state.next_batch_seq = counters.get("next_batch_seq", 1)
         for (doc,) in db.execute("SELECT doc FROM users"):
             state.add_user(User(**json.loads(doc)))
         for token, user_id in db.execute("SELECT token, user_id FROM tokens"):
@@ -160,10 +164,14 @@ class Journal:
                 interrupted.append((dossier, json.loads(running)))
         for (doc,) in db.execute("SELECT doc FROM feed ORDER BY seq"):
             state.feed.append(feed_from_doc(json.loads(doc)))
+        for (doc,) in db.execute("SELECT doc FROM batches"):
+            batch = batch_from_doc(json.loads(doc))
+            state.batches[batch.id] = batch
         for dossier, running in interrupted:
             _close_interrupted(state, dossier, running)
         if interrupted:
-            self.commit(state, dossiers=[d for d, _ in interrupted])
+            self.commit(state, dossiers=[d for d, _ in interrupted],
+                        batches=list(state.batches.values()))
         clock = parse_rfc3339(meta["clock"]) if "clock" in meta else None
         return state, clock
 
@@ -171,16 +179,29 @@ class Journal:
         self._db.close()
 
 
+def _running_doc(dossier: Dossier) -> str:
+    run = dossier.build
+    assert run is not None
+    return json.dumps({"started_at": format_rfc3339(run.started_at), "spent": run.spent,
+                       "outstanding": run.outstanding, "batch_id": run.batch_id})
+
+
 def _close_interrupted(state: State, dossier: Dossier, running: dict[str, Any]) -> None:
-    """A build cut off by a stop is logged as a failed build at its own time, charged what
-    it had spent; the dossier keeps its last completed build's outcome and fields (G-09)."""
+    """A build cut off by a stop ends ``failed`` (ruling H-12): logged at its own time with
+    what it spent plus the units of calls in flight at the stop (H-13: billed or not, they
+    are counted, in its dossier and its batch); the dossier's fields stay as they were."""
     started = parse_rfc3339(running["started_at"])
     assert started is not None
+    spent = running["spent"] + running.get("outstanding", 0)
     dossier.builds.append(BuildRecord(seq=state.next_build_seq, time=started,
-                                      outcome="failed", spent=running["spent"]))
+                                      outcome="failed", spent=spent))
     state.next_build_seq += 1
-    dossier.spent_completed += running["spent"]
+    dossier.spent_completed += spent
+    dossier.outcome = "failed"
     dossier.build = None
+    batch = state.batches.get(running.get("batch_id") or "")
+    if batch is not None:
+        batch.spent_completed += spent
 
 
 class _transaction:

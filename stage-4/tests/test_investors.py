@@ -158,3 +158,36 @@ def test_values_decide_membership_from_the_candidates_at_true_at():
         assert before == {"value": None, "true_from": None, "citations": []}
         assert after["value"] == ["Alder Partners"] and after["true_from"] == "2023-01-01"
     run(t)
+
+
+def stage3_shape(exported):
+    """Our export as the stage-3 service wrote it: no stage-4 mark, batches, investors or
+    origins."""
+    state = exported["state"]
+    for key in ("stage", "batches", "next_batch_seq"):
+        state.pop(key, None)
+    for d in state["dossiers"]:
+        d["history"].pop("investors", None)
+        for fields in [d["fields"], *(b["fields"] for b in d["builds"])]:
+            fields.pop("investors", None)
+            for f in fields.values():
+                for c in f["candidates"]:
+                    c.pop("origin", None)
+    return exported
+
+
+def test_a_stage3_export_upgrades_with_no_investors_and_host_origins():
+    async def t(api):
+        await build(api, {"ceo": (ceo("Dana Ruiz", "https://wire.test/b", kind="news"),)},
+                    refresh=False)
+        exported = stage3_shape((await get(api, "/_test/export")).json())
+        assert (await api.http.post("/_test/import", json=exported)).status_code == 204
+        g = (await get(api, f"/dossiers/{ACME}")).json()["fields"]
+        assert g["investors"]["status"] == "unknown" and g["investors"]["candidates"] == []
+        assert [c["origin"] for c in g["ceo"]["candidates"]] == ["wire.test"]  # URL host
+        h = (await get(api, f"/dossiers/{ACME}/history")).json()["fields"]
+        assert h["investors"] == []
+        await build(api, {"investors": (own("Bluebird Capital"),)}, at=T1)
+        h = (await get(api, f"/dossiers/{ACME}/history")).json()["fields"]
+        assert [e["type"] for e in h["investors"]] == ["change"]  # it had been ready
+    run(t)

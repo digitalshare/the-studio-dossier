@@ -58,7 +58,7 @@ def _budget(body: dict[str, Any]) -> int:
 
 def batch_body(state: State, batch: Batch) -> dict[str, Any]:
     return {"batch_id": batch.id, "state": state.batch_state(batch),
-            "budget_units": batch.budget_units, "spent_units": batch.spent,
+            "budget_units": batch.budget_units, "spent_units": state.batch_spent(batch),
             "dossiers": [{"domain": d, "state": state.dossiers[d].state} for d in batch.domains]}
 
 
@@ -97,7 +97,7 @@ async def create_batch(request: Request) -> Response:
         start_build(state, dossier, received, engine, batch)
         created.append(dossier)
     response = idempotency.remember(state, scope, identity, 202, batch_body(state, batch))
-    state.persist(dossiers=created, responses=[scope])
+    state.persist(dossiers=created, responses=[scope], batches=[batch])
     return response
 
 

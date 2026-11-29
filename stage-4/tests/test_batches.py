@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
@@ -201,3 +202,37 @@ def test_tavily_searches_only_after_nimble_refuses(monkeypatch):
     poor = ByProvider(corpus("acme-robotics.test").pages)
     results, spent = run_pooled(BudgetPool(0, 1), {"acme-robotics.test": poor})
     assert poor.providers == [] and spent["acme-robotics.test"] == 0  # no budget: no Tavily
+
+
+def test_the_stage4_export_is_marked_carries_batches_and_round_trips():
+    async def t(api):
+        r = await post(api, {"domains": ["b.test", "c.test"], "budget_units": 40})
+        await api.settle()
+        bid = r.json()["batch_id"]
+        before = (await api.http.get(f"/batches/{bid}", headers=api.auth())).json()
+        exported = (await api.http.get("/_test/export")).json()
+        assert exported["state"]["stage"] == 4 and len(exported["state"]["batches"]) == 1
+        assert (await api.http.post("/_test/import", json=exported)).status_code == 204
+        after = (await api.http.get(f"/batches/{bid}", headers=api.auth())).json()
+        assert after == before
+        again = (await api.http.get("/_test/export")).json()
+        assert again["state"] == exported["state"] | {"clock": again["state"]["clock"]}
+        replay = await post(api, {"domains": ["b.test", "c.test"], "budget_units": 40})
+        assert replay.status_code == 200 and replay.json()["batch_id"] == bid
+        nxt = await post(api, {"domains": ["d.test"], "budget_units": 5}, key="b2")
+        assert nxt.json()["batch_id"] != bid
+    run(t)
+
+
+def test_only_a_stage4_export_holds_batches():
+    async def t(api):
+        await post(api, {"domains": ["b.test"], "budget_units": 40})
+        await api.settle()
+        exported = (await api.http.get("/_test/export")).json()
+        wrong = json.loads(json.dumps(exported))
+        wrong["state"]["stage"] = 3
+        assert (await api.http.post("/_test/import", json=wrong)).status_code == 422
+        unmarked = json.loads(json.dumps(exported))
+        del unmarked["state"]["stage"]  # a stage-3 shape never has batches (H-15)
+        assert (await api.http.post("/_test/import", json=unmarked)).status_code == 422
+    run(t)

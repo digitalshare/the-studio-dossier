@@ -94,6 +94,7 @@ class Budget:
         self._job = job
         self._units = units
         self._pool = job.pool  # a batch build reserves against the batch's budget too
+        self.outstanding = 0  # units of calls sent and not yet answered (ruling H-13)
         self.reserved = 0
         self.spent = 0
         self._claims: dict[int, int] = {}    # read ticket -> units its render may still need
@@ -136,6 +137,26 @@ class Budget:
         """Units this build may still reserve (within the batch's budget too)."""
         own = max(0, self._units - self.spent - self.reserved)
         return own if self._pool is None else min(own, self._pool.available(self._job.domain))
+
+    def sent(self, cost: int) -> None:
+        """A call's units are on disk as outstanding before it goes out (H-13)."""
+        if cost:
+            self.outstanding += cost
+            self._job.record_outstanding(cost, True)
+
+    def withdrawn(self, cost: int) -> None:
+        """A sent call turned out to cost nothing; its units stay reserved for a retry."""
+        if cost:
+            self.outstanding -= cost
+            self._job.record_outstanding(-cost, True)
+
+    def answered(self, cost: int, charged: bool, ticket: int | None = None) -> None:
+        """A sent call was answered (or will never be): charged, or its units go back. One
+        write either way: a charge carries the outstanding change with it."""
+        if cost:
+            self.outstanding -= cost
+            self._job.record_outstanding(-cost, not charged)
+        self.settle(cost, charged, ticket)
 
     def can_afford(self, cost: int) -> bool:
         return self.spent + self.reserved + cost <= self._units and (
@@ -275,8 +296,18 @@ class Gateway:
 
         def charge() -> None:
             nonlocal held
-            self.budget.settle(cost, charged=True)
+            if sent:
+                self.budget.answered(cost, charged=True)
+            else:
+                self.budget.settle(cost, charged=True)
             held = False
+
+        def unsent() -> None:
+            """A sent attempt cost nothing (refused, or never left WebRouter)."""
+            nonlocal sent
+            if sent:
+                self.budget.withdrawn(cost)
+                sent = False
 
         try:
             if self._method_down(method):
@@ -300,6 +331,7 @@ class Gateway:
                     async with self._slots:
                         if self.out_of_time():  # the wait for a slot may have used the time
                             raise CallFailed(f"{what}: no time left")
+                        self.budget.sent(cost)
                         sent = True
                         started = time.monotonic()
                         result = await asyncio.wait_for(
@@ -316,12 +348,15 @@ class Gateway:
                         charge()
                         raise CallFailed(f"{what}: {exc}", lost=status is None) from exc
                     if status == 429 or status >= 500:  # refused, free: repeated, units held
+                        unsent()
                         log.info("%s refused with %s (attempt %d)", what, status, attempt + 1)
                         last_status = status
                         server_errors += status >= 500
                         continue
+                    unsent()
                     raise CallFailed(f"{what}: {exc}", refused=True) from exc
                 except WebRouterError as exc:  # refused inside WebRouter: no request was sent
+                    unsent()
                     raise CallFailed(f"{what}: {exc}", refused=True) from exc
                 except (asyncio.TimeoutError, OSError) as exc:
                     self._fast = False
@@ -452,14 +487,20 @@ class Gateway:
                     healthy = True  # this build's limit, not the session's
                     return None
                 async with self._slots:
-                    status = await asyncio.wait_for(pool.goto(handle, url), LOAD_TIMEOUT + 5)
-                    if status in (404, 410):  # no such page: no text, version or charge
-                        healthy = True
-                        return _MISSING
+                    self.budget.sent(KERNEL_COST)  # on disk before the load goes (H-13)
+                    try:
+                        status = await asyncio.wait_for(pool.goto(handle, url),
+                                                        LOAD_TIMEOUT + 5)
+                    except BaseException:
+                        self.budget.withdrawn(KERNEL_COST)  # no page served: no charge
+                        raise
                     if status is not None and status >= 400:
-                        healthy = True  # refused or failing for kernel: try a render (N4)
-                        return None
-                    self.budget.settle(KERNEL_COST, charged=True, ticket=ticket)  # served
+                        self.budget.withdrawn(KERNEL_COST)
+                        healthy = True
+                        if status in (404, 410):  # no such page: no text, version or charge
+                            return _MISSING
+                        return None  # refused or failing for kernel: try a render (N4)
+                    self.budget.answered(KERNEL_COST, charged=True, ticket=ticket)  # served
                     load["charged"] = True
                     text = await asyncio.wait_for(pool.read(handle), LOAD_TIMEOUT + 5)
                 healthy = True

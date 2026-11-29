@@ -73,13 +73,17 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
   is also committed to a SQLite file (stdlib `sqlite3`, WAL, `synchronous=NORMAL`, which
   survives a killed process) in one transaction before the request is answered, so
   whatever was answered survives an abrupt stop (stage 3, Restarts): users, tokens, stored
-  idempotent responses, each dossier (its stage-3 export shape; each completed build is its
-  own row, written once; a running build's start and its spend, saved at each charge), the
-  feed and its counters, and the clock once set. Reset and import rewrite it in one
-  transaction. A failed commit, or a transaction that cannot start, stops the process (exit 70), so the restart serves what the disk
-  holds. On start the file is loaded; a build that was running at the stop is logged as a
-  failed build at its own time with its spend, and the dossier keeps its outcome (a ready
-  dossier stays ready; ruling G-09); the clock reads what it read before (import never
+  idempotent responses, each dossier (its export shape; each completed build is its own
+  row, written once; a running build's start, batch, spend and outstanding units), the
+  feed and its counters, batches, and the clock once set. A provider call's units are
+  written as outstanding before the call is sent and settled with its answer in the same
+  write as any charge (ruling H-13), so no billed unit is lost at a kill. Reset and import
+  rewrite it in one transaction. A failed commit, or a transaction that cannot start, stops
+  the process (exit 70), so the restart serves what the disk holds. On start the file is
+  loaded; a build that was running at the stop ends `failed` at once (ruling H-12): logged
+  at its own time with its spend plus its outstanding units (counted in its dossier and its
+  batch, whose state is then `done`), the dossier's fields, history and feed as they were;
+  no call is made after the restart. The clock reads what it read before (import never
   sets it). `DOSSIER_DATA_DIR` names the directory (the image
   sets `/app/data`); unset, nothing is written (the in-process tests).
 - **scrypt** (stdlib `hashlib`) for passwords: no native build dependency, sized at
@@ -115,7 +119,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
 | `dossier/research/kernel.py` | The shared pool of kernel browser sessions (the 1-unit page reader) and when it overflows |
 | `dossier/research/engine.py` | The research strategy: which call to make next, cheapest first |
 | `dossier/journal.py` | Durable state: the SQLite journal every write commits to before answering, and loading it at start |
-| `dossier/snapshot.py` | Export/import of the whole state (stage-3 shape, complete); import of our stage-1 and stage-2 exports |
+| `dossier/snapshot.py` | Export/import of the whole state (stage-4 shape, marked and complete); import of our stage-1, stage-2 and stage-3 exports |
 | `dossier/store.py` | The in-memory `State` (users, tokens, dossiers, stored responses) and the `Store` that swaps it |
 | `dossier/domains.py` | Domain normalisation and validation |
 | `dossier/clock.py` | The test-controlled clock and strict RFC 3339 parsing/formatting |
@@ -206,11 +210,15 @@ so it answers the same after an export/import.
   or after it (all of them when undated) and ends the latest one it does not replace; the
   candidates of the versions holding on `true_at` go through the selection rule.
 - `GET /dossiers/{d}/history` and `GET /changes?since=&limit=`.
-- Upgrades: a stage-3 export holds every build, history, feed and first-seen store (and
-  the clock, which import never applies). Our stage-1 and stage-2 exports hold no builds
-  (ruling C-01, gap S3-UPG): each dossier becomes one ready build at its `researched_at`
-  with the exported candidates (`true_from` from `published_at`), one `initial` entry per
-  valued field, and an empty feed.
+- Upgrades: the stage-4 export is marked `"stage": 4` in `state` (ruling H-15) and holds
+  every build, history, feed, first-seen store, candidate origins, investors and batches
+  (and the clock, which import never applies); it round-trips exactly. A stage-3 export
+  (unmarked, with a feed) keeps its builds; it has no investors (unknown, no history, in
+  every kept build) and no origins (each candidate takes its URL's host, H-14). Our stage-1
+  and stage-2 exports hold no builds (ruling C-01, gap S3-UPG): each dossier becomes one
+  ready build at its `researched_at` with the exported candidates (`true_from` from
+  `published_at`), one `initial` entry per valued field, and an empty feed. Only a stage-4
+  export may hold batches.
 
 ## Independent sources and investors (stage 4)
 

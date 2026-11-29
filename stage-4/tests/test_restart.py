@@ -91,7 +91,7 @@ def test_everything_answered_survives_a_restart(data_dir):
     asyncio.run(body())
 
 
-def test_a_build_cut_off_by_the_stop_is_logged_without_changing_the_outcome(data_dir):
+def test_a_build_cut_off_by_the_stop_ends_failed_with_its_fields_kept(data_dir):
     async def body():
         a = Service()
         await a.http.post("/_test/reset", json=FIXTURE)
@@ -108,8 +108,8 @@ def test_a_build_cut_off_by_the_stop_is_logged_without_changing_the_outcome(data
 
         b = Service()
         g = (await b.http.get(f"/dossiers/{ACME}", headers=h)).json()
-        # logged as a failed build for its time and spend; the outcome stays ready (G-09)
-        assert g["state"] == "ready" and g["fields"]["ceo"]["value"] == "Dana Ruiz"
+        # ended failed at once (H-12), logged for its time and spend; fields as they were
+        assert g["state"] == "failed" and g["fields"]["ceo"]["value"] == "Dana Ruiz"
         assert g["spent_units"] == 6  # every charge is on disk as made
         h_ = (await b.http.get(f"/dossiers/{ACME}/history", headers=h)).json()["fields"]["ceo"]
         assert [e["type"] for e in h_] == ["initial"]  # no partial history
@@ -142,3 +142,49 @@ def test_reset_and_import_are_durable_and_import_leaves_the_clock(data_dir):
         assert (await c.http.get("/dossiers", headers=h)).status_code == 401  # no old token
         assert c.app.state.store.state.dossiers == {}
     asyncio.run(body())
+
+
+class InFlight(FakeEngine):
+    """A build whose call is sent (its units outstanding on disk) and never answered."""
+
+    async def research(self, job):
+        self.calls.append(job.domain)
+        job.record_spend(2)               # one answered call
+        job.record_outstanding(3, True)   # one sent, still in flight at the stop
+        await asyncio.Event().wait()
+
+
+def test_units_in_flight_at_the_stop_are_counted_and_batches_survive(data_dir):
+    async def body():
+        a = Service(InFlight())
+        await a.http.post("/_test/reset", json=FIXTURE)
+        token = (await a.http.post("/auth/login", json={
+            "email": "ada@example.com", "password": "correct horse"})).json()["token"]
+        h = {"Authorization": f"Bearer {token}", "Idempotency-Key": "b"}
+        r = await a.http.post("/batches", json={"domains": [ACME], "budget_units": 50}, headers=h)
+        assert r.status_code == 202
+        await asyncio.sleep(0.05)
+        bid = r.json()["batch_id"]
+        assert (await a.http.get(f"/batches/{bid}", headers=h)).json()["spent_units"] == 2
+
+        b = Service()  # restarted: the build ended failed, with its outstanding units (H-13)
+        g = (await b.http.get(f"/dossiers/{ACME}", headers=h)).json()
+        assert g["state"] == "failed" and g["spent_units"] == 5
+        batch = (await b.http.get(f"/batches/{bid}", headers=h)).json()
+        assert batch["state"] == "done" and batch["spent_units"] == 5
+        assert batch["dossiers"] == [{"domain": ACME, "state": "failed"}]
+        replay = await b.http.post("/batches", json={"domains": [ACME], "budget_units": 50},
+                                   headers=h)
+        assert replay.status_code == 200 and replay.json()["batch_id"] == bid
+        assert b.engine.calls == []  # nothing called after the restart
+    asyncio.run(body())
+
+
+def test_the_gateway_saves_units_before_a_call_and_settles_them_with_its_answer():
+    from test_research import FULL, FakeRouter, run_engine_job
+
+    events = []
+    result, spent = run_engine_job(FakeRouter(FULL), record_outstanding=lambda d, save: events.append((d, save)))
+    sends = [d for d, save in events if d > 0]
+    assert sends and all(save for d, save in events if d > 0)  # on disk before each call
+    assert sum(d for d, _ in events) == 0                    # every call settled

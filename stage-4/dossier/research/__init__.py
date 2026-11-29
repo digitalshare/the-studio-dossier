@@ -84,6 +84,10 @@ class BuildJob:
     known_pages: dict[str, str] = field(default_factory=dict)
     # Stage 4: the budget of the batch the build belongs to (None for a build of its own)
     pool: "BudgetPool | None" = None
+    # Stage 4 (ruling H-13): units of calls sent and not yet answered change by ``delta``;
+    # with ``save`` they must be on disk before the call goes (False: a charge follows at
+    # once and saves both)
+    record_outstanding: Callable[[int, bool], None] = lambda delta, save: None
     succeeded: bool = False
     fields: Candidates = field(default_factory=dict)
     pages: Pages = field(default_factory=dict)
