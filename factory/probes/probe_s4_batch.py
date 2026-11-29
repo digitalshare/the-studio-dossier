@@ -43,22 +43,26 @@ class X:
         return self.svc.post("/batches", token or self.token, idem=idem or key(),
                              json=raw if raw is not None else {"domains": domains, "budget_units": budget})
 
-    def done(self, batch_id, seconds=300, token=None):
+    def done(self, batch_id, seconds=300, token=None, others=False):
         end = time.monotonic() + seconds
         while True:
             r = self.svc.get(f"/batches/{batch_id}", token or self.token)
             assert r.status_code == 200, f"get batch {r.status_code} {r.text[:200]}"
             body = r.json()
-            self.shape(body)
+            self.shape(body, others)
             if body["state"] != "running" or time.monotonic() > end:
                 return body
             time.sleep(0.15)
 
-    def shape(self, body):
+    def shape(self, body, others=False):
+        """``others``: other clients also build the listed domains, so a batch may be done
+        while a listed dossier is building (S4-071, H-11: state follows its own builds)."""
         self.ok(set(body) >= {"batch_id", "state", "budget_units", "spent_units", "dossiers"}, f"batch shape {sorted(body)}")
         self.ok(body["spent_units"] <= body["budget_units"], f"spent over budget {body}")
         building = any(d["state"] == "building" for d in body["dossiers"])
-        self.ok(body["state"] == ("running" if building else "done"), f"state {body['state']} with {body['dossiers']}")
+        allowed = ({"running", "done"} if building else {"done"}) if others else \
+            {"running" if building else "done"}
+        self.ok(body["state"] in allowed, f"state {body['state']} with {body['dossiers']}")
 
     def obtained_check(self, domain, body, log, label):
         """known exactly when the pages read support a value (single-build attribution)."""
@@ -151,6 +155,15 @@ def shape_order_idempotency_ownership(x):
     body = r.json()
     x.ok(r.status_code == 202 and body["state"] == "done" and body["spent_units"] == 0,
          f"all existing: {r.status_code} {body}")
+    # H-11: another client's refresh does not make a batch that started nothing run
+    x.mock.fault("nimble", METHODS, "delay", 2)
+    assert x.svc.refresh(x.token, first).status_code == 202
+    r = x.batch([first], 7)
+    body = r.json()
+    x.ok(r.status_code == 202 and body["state"] == "done" and body["spent_units"] == 0
+         and [d["state"] for d in body["dossiers"]] == ["building"], f"existing, being refreshed: {body}")
+    x.svc.settle(x.token, first, 90)
+    x.mock.reset()
 
 
 @probe
@@ -195,7 +208,7 @@ def concurrent_batches_and_creates_run_one_build(x):
     results = [f.result() for f in batches]
     x.ok(all(r.status_code == 202 for r in results), f"batch codes {[r.status_code for r in results]}")
     x.ok(all(f.result().status_code in (200, 202) for f in singles), "create codes")
-    done = [x.done(r.json()["batch_id"]) for r in results if r.status_code == 202]
+    done = [x.done(r.json()["batch_id"], others=True) for r in results if r.status_code == 202]
     for d in ds:
         x.svc.settle(x.token, d, 90)
     log = x.mock.log()
