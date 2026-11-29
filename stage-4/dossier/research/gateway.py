@@ -428,9 +428,12 @@ class Gateway:
                     self._fast = False
                     charge()
                     raise CallFailed(f"{what}: no answer", lost=True) from exc
-                except BaseException:  # cancelled, or anything unforeseen
+                except asyncio.CancelledError:
                     if sent:
                         charge()  # once sent, it costs (spec §9); nothing stays outstanding
+                    raise
+                except Exception:  # unforeseen, raised here rather than by the provider
+                    unsent()  # no request is known to have gone: nothing outstanding or charged
                     raise
                 self._timed(started)
                 self._answered.add(method)

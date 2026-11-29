@@ -165,7 +165,7 @@ class Journal:
         for (doc,) in db.execute("SELECT doc FROM feed ORDER BY seq"):
             state.feed.append(feed_from_doc(json.loads(doc)))
         for (doc,) in db.execute("SELECT doc FROM batches"):
-            batch = batch_from_doc(json.loads(doc))
+            batch = batch_from_doc(json.loads(doc), journal=True)
             state.batches[batch.id] = batch
         for dossier, running in interrupted:
             _close_interrupted(state, dossier, running)
@@ -202,13 +202,12 @@ def _close_interrupted(state: State, dossier: Dossier, running: dict[str, Any]) 
     batch = state.batches.get(running.get("batch_id") or "")
     if batch is not None:
         # Every unit is reserved against the batch before it is sent, so this stays within
-        # its budget; should a journal hold more, the batch is counted full rather than
-        # left unloadable (a restart must never fail on it).
-        room = batch.budget_units - batch.spent_completed
-        if spent > room:
-            log.error("interrupted build of %s counts %d units, %d left in batch %s",
-                      dossier.domain, spent, room, batch.id)
-        batch.spent_completed += min(spent, max(0, room))
+        # its budget. Should a journal hold more, every billed unit is still counted (spec
+        # Restarts), loudly, and the journal loads it again (batch_from_doc, journal=True).
+        batch.spent_completed += spent
+        if batch.spent_completed > batch.budget_units:
+            log.error("batch %s counts %d units against a budget of %d after the restart",
+                      batch.id, batch.spent_completed, batch.budget_units)
 
 
 class _transaction:

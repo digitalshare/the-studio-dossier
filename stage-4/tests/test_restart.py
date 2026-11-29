@@ -293,38 +293,97 @@ class Unforeseen(Exception):
     pass
 
 
-def test_a_call_failing_unforeseen_after_its_send_leaves_nothing_outstanding():
-    """WI-4.3 S2: whatever ends a sent call, its units are settled (charged, as a sent call
-    costs), so nothing stays outstanding for a restart to count twice."""
-    from test_research import FULL, FakeRouter, run_engine_job
+def test_an_unforeseen_failure_leaves_nothing_outstanding_and_costs_nothing():
+    """WI-4.3 S2: an error raised here rather than by a provider (say, building the request
+    fails) settles the call's units: nothing stays outstanding, and since no request is known
+    to have gone, nothing is charged."""
+    from test_research import FULL, FakeRouter
 
-    class Breaks(FakeRouter):
+    class Breaks(FakeRouter):  # every call fails before any request goes
         async def search(self, query, **kwargs):
-            await super().search(query, **kwargs)
-            raise Unforeseen("a reply nobody expected")
+            raise Unforeseen("a request that could not be built")
 
-    events = []
-    try:
-        run_engine_job(Breaks(FULL), record_outstanding=lambda d, save: events.append(d))
-    except Unforeseen:
-        pass
-    assert any(d > 0 for d in events) and sum(events) == 0
+        async def submit_research(self, query, **kwargs):
+            raise Unforeseen("a request that could not be built")
+
+        async def extract(self, url, **kwargs):
+            raise Unforeseen("a request that could not be built")
+
+    from dossier.research import BuildJob
+    from dossier.research.engine import Settings, WebEngine
+
+    events, spent = [], []
+
+    async def body():
+        engine = WebEngine(Settings())
+        engine._router = Breaks(FULL)  # noqa: SLF001
+        job = BuildJob(domain=ACME, previous={}, record_spend=spent.append,
+                       record_outstanding=lambda d, save: events.append(d))
+        await asyncio.gather(engine.research(job), return_exceptions=True)
+    asyncio.run(body())
+    assert any(d > 0 for d in events) and sum(events) == 0 and sum(spent) == 0
 
 
-def test_a_restart_never_fails_on_a_batch_counted_past_its_budget(data_dir):
-    """WI-4.3 S2: should a journal hold more in flight than a batch has left, the restart
-    still starts, the batch counted full (never past its budget, so it exports and
-    imports again)."""
+def test_a_cancelled_sent_call_is_charged_and_settled():
+    """Spec §9: once sent, a call costs, even when the build is cancelled meanwhile; its
+    outstanding units are settled in the same step."""
+    from dossier.research import BuildJob
+    from dossier.research.engine import Settings, WebEngine
+
+    from test_research import FULL, FakeRouter
+
+    class Hangs(FakeRouter):
+        async def search(self, query, **kwargs):
+            await asyncio.Event().wait()
+
+    async def body():
+        engine = WebEngine(Settings())
+        engine._router = Hangs(FULL)  # noqa: SLF001
+        events, spent = [], []
+        job = BuildJob(domain=ACME, previous={}, record_spend=spent.append,
+                       record_outstanding=lambda d, save: events.append(d))
+        task = asyncio.ensure_future(engine.research(job))
+        while not events:
+            await asyncio.sleep(0.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return events, spent
+    events, spent = asyncio.run(body())
+    assert sum(events) == 0 and sum(spent) >= 1
+
+
+def test_a_restart_counts_every_billed_unit_and_loads_again(data_dir):
+    """WI-4.3 S2, spec Restarts: should a journal hold more in flight than a batch has left,
+    every unit is still counted (logged loudly), and the journal loads it again: a restart
+    never fails on it. An import of such a state is refused."""
     from dossier.journal import _close_interrupted
+    from dossier.snapshot import batch_doc, batch_from_doc
     from dossier.store import Batch, State
 
     state = State()
     dossier = state.add_dossier(ACME)
-    state.batches["b_1"] = Batch(id="b_1", owner="u", budget_units=10, domains=[ACME],
-                                 started=[ACME], spent_completed=8)
+    batch = Batch(id="b_1", owner="u", budget_units=10, domains=[ACME], started=[ACME],
+                  spent_completed=8)
+    state.batches["b_1"] = batch
     _close_interrupted(state, dossier, {"started_at": NOW, "spent": 2, "outstanding": 3,
                                         "batch_id": "b_1"})
-    assert dossier.spent_completed == 5 and state.batches["b_1"].spent_completed == 10
+    assert dossier.spent_completed == 5 and batch.spent_completed == 13
+    assert batch_from_doc(batch_doc(batch), journal=True).spent_completed == 13
+    with pytest.raises(Exception):
+        batch_from_doc(batch_doc(batch))
+
+
+def test_evidence_records_nothing_for_a_url_with_no_host():
+    """C-10: whatever path feeds it, Evidence records no page, candidate or version for a URL
+    with no host, so nothing the loader refuses can be written."""
+    from dossier.research.evidence import Evidence
+    from dossier.research.pages import PageMeta
+    from dossier.research.support import Company
+
+    ev = Evidence(Company(ACME))
+    ev.add_supported("https:///p", "nimble", [("Dana Ruiz is the CEO of Acme Robotics.",
+                                               {"ceo": "Dana Ruiz"})], PageMeta())
+    assert ev.pages == {} and not ev.has_candidates("https:///p")
 
 
 def test_an_import_with_a_hostless_url_is_refused(data_dir):

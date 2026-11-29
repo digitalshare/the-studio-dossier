@@ -14,7 +14,7 @@ from typing import Any
 
 from dossier.research import (EXEC_TITLES, EXECUTIVES, INVESTORS, SUPPORT_FIELDS, Candidate,
                               Candidates, FieldValue, Pages)
-from dossier.research.lineage import kind_of, origin_unresolved
+from dossier.research.lineage import kind_of, origin_unresolved, usable_url
 from dossier.research.pages import PageMeta
 from dossier.research.support import Company, investor_names, supported_values
 
@@ -55,7 +55,10 @@ class Evidence:
     def add_supported(self, url: str, provider: str, supported: Supported,
                       meta: PageMeta) -> None:
         """A page whose sentences have been checked already (see supported_sentences). The
-        page is recorded as read even when it supports nothing (stage 3, page versions)."""
+        page is recorded as read even when it supports nothing (stage 3, page versions). A
+        URL with no host is not a usable page (ruling C-10): it records nothing."""
+        if not usable_url(url):
+            return
         self._meta[url] = meta
         self.pages[url] = (meta.true_from, provider)
         for sentence, values in supported:

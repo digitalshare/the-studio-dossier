@@ -77,14 +77,16 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
   row, written once; a running build's start, batch, spend and outstanding units), the
   feed and its counters, batches, and the clock once set. A provider call's units are
   written as outstanding before the call is sent and settled with its answer in the same
-  write as any charge (ruling H-13), so no billed unit is lost at a kill. Reset and import
+  write as any charge (ruling H-13), so no billed unit is lost at a kill. A call cancelled
+  once sent is charged; one that fails here, before any request is known to have gone, is
+  not. Reset and import
   rewrite it in one transaction. A failed commit, or a transaction that cannot start, stops
   the process (exit 70), so the restart serves what the disk holds. On start the file is
   loaded; a build that was running at the stop ends `failed` at once (ruling H-12): logged
   at its own time with its spend plus its outstanding units (counted in its dossier and its
   batch, whose state is then `done`; a sent call is settled whatever ends it, so a batch
-  never counts past its budget, and should a journal hold more it is counted full rather
-  than refused), the dossier's fields, history and feed as they were;
+  never counts past its budget; should a journal ever hold more, every unit is still
+  counted, logged, and the journal loads again, while an import of it is refused), the dossier's fields, history and feed as they were;
   no call is made after the restart. The clock reads what it read before (import never
   sets it). `DOSSIER_DATA_DIR` names the directory (the image
   sets `/app/data`); unset, nothing is written (the in-process tests).

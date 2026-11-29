@@ -19,6 +19,7 @@ time (ruling B-01).
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Any
 
@@ -32,6 +33,8 @@ from dossier.research.selection import field_view, rank
 from dossier.research.support import HEADCOUNT_RANGES
 from dossier.store import Batch, Dossier, State, StoredResponse, User
 from dossier.timeline import (BuildRecord, FeedEntry, HistoryEntry, citations_of, identity)
+
+log = logging.getLogger("dossier.snapshot")
 
 TRACK = "dossier"
 FORMAT_VERSION = 1
@@ -392,12 +395,16 @@ def _issued_later(batch_id: str, next_seq: int) -> bool:
             and int(number) >= next_seq)
 
 
-def batch_from_doc(b: Any, state: State | None = None) -> Batch:
-    """A batch of a stage-4 export (or the journal); checked against ``state`` when given."""
+def batch_from_doc(b: Any, state: State | None = None, journal: bool = False) -> Batch:
+    """A batch of a stage-4 export (or the journal); checked against ``state`` when given.
+    The journal is this service's own record: a batch counted past its budget there (every
+    billed unit is counted, spec Restarts) loads, logged; an import refuses it."""
     _check(isinstance(b, dict) and _is_str(b.get("id")) and 0 < len(b["id"]) <= 64, "batch id")
     budget, spent = b.get("budget_units"), b.get("spent_units")
     _check(_is_int(budget) and 1 <= budget <= 100_000, "batch budget_units")
-    _check(_is_int(spent) and 0 <= spent <= budget, "batch spent_units")
+    _check(_is_int(spent) and spent >= 0 and (journal or spent <= budget), "batch spent_units")
+    if spent > budget:
+        log.error("batch %s counts %d units against a budget of %d", b["id"], spent, budget)
     domains, started = b.get("domains"), b.get("started")
     _check(isinstance(domains, list) and 0 < len(domains) <= 50
            and all(_is_str(d) and is_valid_host(d) for d in domains)
