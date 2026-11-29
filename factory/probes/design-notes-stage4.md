@@ -70,3 +70,17 @@ Revision reviewed: 86091d03acdd0e160bdaa4fd4a7506e4d4acd0b6 (WI-4.4). Widths 375
 
 `shoot` fails today on D1 only ("4 independence lines for 5 fields" on lantern-works
 evidence, both widths).
+
+## Re-review at 737e8b0 (clean clone; crafted states and sample comparison, 375 and 1440)
+
+D1-D9 all fixed as asked: D1 Executives evidence has its sources line; D2 "No name meets the rule yet." with
+the unlisted names below, and "Not found" only with no candidates; D3 "N independent sources across all
+listed names: ..." on both screens, and per-name lines for members; D4 "Origin: <host>"; D5 "Sources disagree"
+directly under the value; D6 space under the Executives line; D7 members before unlisted names on the evidence
+screen; D8 compact investor rows, phone page for 13 investors 5,016 px (was 6,179), 3,314 px on desktop;
+D9 "Named by one independent source, so not listed".
+Automated: shoot 0 failures (24 shots), test-id sets identical to stage 3, no scroll, console error, outside
+request, contrast failure; Tab reaches 27/27 controls with focus rings; UI note probes 0 failed;
+screens_review 66 shots 0 automated failures. I viewed the lantern dossier (desktop) and evidence (desktop)
+and solo-only (phone); the other shots I did not view.
+Open nits (not blocking): a member's compact row has no quoted excerpt on the dossier any more.
