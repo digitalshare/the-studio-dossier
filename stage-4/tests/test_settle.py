@@ -113,3 +113,60 @@ def test_a_settle_beyond_the_reservation_is_refused_and_logged(caplog):
     budget.settle(2, charged=True)  # billed with nothing reserved: counted in full
     assert budget.reserved == 0 and budget.spent == 2 == sum(spent)
     assert pool._used[ACME] == 2  # noqa: SLF001
+
+
+def test_a_batch_over_ghost_originals_through_the_service_stays_in_budget_and_reimports(
+        monkeypatch):
+    """Test (a) through the service, kernel route, the editor's corpus shape: a batch of one
+    company at budget 50 whose research cites six pages that serve nothing, six copies name
+    them, and plain pages make the budget bind. The batch spends at most 50, and the
+    service's own export imports again (S4-089, S4-095; c2a07ff spent past 50, and its
+    export was then refused with 'batch spent_units')."""
+    from types import SimpleNamespace
+
+    from dossier.research.engine import Settings, WebEngine
+
+    from test_api import Api
+    from test_kernel import KernelRouter
+
+    monkeypatch.setenv("KERNEL_API_KEY", "local")
+    monkeypatch.setenv("KERNEL_BASE_URL", "http://kernel.test")
+
+    class EveryHit(KernelRouter):  # a search lists every page; copies' snippets show nothing
+        async def search(self, query, **kwargs):
+            self.calls.append(("search", query))
+            return SimpleNamespace(results=[
+                SimpleNamespace(url=p["url"], title="", description=None,
+                                content="" if "copy" in p["url"] else p["text"].split("\n\n")[1])
+                for p in self.pages if p["searchable"]])
+
+    domain = "ghost-orig.test"
+    facts = ["Ghost Orig was founded in 2014.", "Ghost Orig is based in Porto.",
+             "Ghost Orig has 120 employees.", "Ghost Orig has raised $5M in total funding."]
+    copies = [copy_of(f"https://copy{i}.test/a", GONE[i], "Nadia Brook is the CEO of Ghost Orig.")
+              for i in range(6)]
+    # few enough plain pages that the copies are read in the last round, as the budget binds
+    plains = [plain(f"https://p{i}.test/a", facts[i % 4]) for i in range(4)]
+    claims = [{"field": "ceo", "value": "Nadia Brook", "url": url,
+               "excerpt": "Nadia Brook is the CEO of Ghost Orig."} for url in GONE]
+
+    async def body():
+        engine = WebEngine(Settings())
+        engine._router = EveryHit(copies + plains, claims=claims, missing=set(GONE))  # noqa: SLF001
+        api = Api(engine)
+        await api.reset()
+        r = await api.http.post("/batches", json={"domains": [domain], "budget_units": 50},
+                                headers=api.auth(key="b"))
+        assert r.status_code == 202, r.text
+        for _ in range(1000):
+            if not api.app.state.store.state.tasks:
+                break
+            await asyncio.sleep(0.01)
+        batch = (await api.http.get(f"/batches/{r.json()['batch_id']}",
+                                    headers=api.auth())).json()
+        exported = (await api.http.get("/_test/export")).json()
+        imported = await api.http.post("/_test/import", json=exported)
+        return batch, imported.status_code, imported.text
+    batch, status, text = asyncio.run(body())
+    assert batch["state"] == "done" and batch["spent_units"] <= 50
+    assert status == 204, text
