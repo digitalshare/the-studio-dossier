@@ -37,3 +37,21 @@ Needs from others: during steps 8-12 (timing) no other seat runs containers or l
 machine, or the timings are marked as taken under load.
 
 The shared HEAD must stay at R during steps 1-2. Everything else runs from my clean clone.
+
+## Ledger coverage by job (from stage-4-audit-prep.md, 09c24fe)
+
+Cheap additions are marked +. "None" means no job covers it by a run; it stays read-only.
+
+| Job | S4 ids and rulings covered by a real-service run |
+|---|---|
+| 1, 2 | 099 (isolated image), 098 (loads, as far as the shipped tests go) |
+| 3, 5, 6 | 002, 004, 009, 010, 018 (lineage and own pages, crafted corpus), 034, 035, 036, 042, 046, 047, 048, 050, 053 (origins, corroboration, investors), 006, 008, 014, 028, 029, 032, 041, 045, 049 (partly run) |
+| 5, 7 | 055, 057, 058, 060, 061, 062 (batch validation and budget), 069, 070, 072, 078 (batch state, ownership, failure), 056, 066, 071, 073 (+ 071 fixed refresh case) |
+| 7, 8 | provider failure and S4-098 timing |
+| 10 | 068 (50-build batch: + add a 50-domain POST /batches run with the same status/value/candidate/origin comparison), 098, R3-2 at 50 (status, value, candidates, origins) |
+| 11 | C-07, both readings: renders after kernel failure for u0/u1 (timeout, death, 503), and the unsent-read take-back |
+| 12 | 081, 082, 083, 084, 087 (restarts), 097 (+ reset or import mid-batch, to be added to probe_s4_restart) |
+| 13 | 089-096, 090 (upgrades) |
+| 14 | 081-095 for odd hosts |
+| 16 | 054 (screens) |
+| None | none known; any id of the 25 read-only list not named above (all are named) is covered only where its row says so |
