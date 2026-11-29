@@ -82,7 +82,9 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
   the process (exit 70), so the restart serves what the disk holds. On start the file is
   loaded; a build that was running at the stop ends `failed` at once (ruling H-12): logged
   at its own time with its spend plus its outstanding units (counted in its dossier and its
-  batch, whose state is then `done`), the dossier's fields, history and feed as they were;
+  batch, whose state is then `done`; a sent call is settled whatever ends it, so a batch
+  never counts past its budget, and should a journal hold more it is counted full rather
+  than refused), the dossier's fields, history and feed as they were;
   no call is made after the restart. The clock reads what it read before (import never
   sets it). `DOSSIER_DATA_DIR` names the directory (the image
   sets `/app/data`); unset, nothing is written (the in-process tests).
@@ -225,7 +227,8 @@ so it answers the same after an export/import.
   and stage-2 exports hold no builds (ruling C-01, gap S3-UPG): each dossier becomes one
   ready build at its `researched_at` with the exported candidates (`true_from` from
   `published_at`), one `initial` entry per valued field, and an empty feed. Only a stage-4
-  export may hold batches.
+  export may hold batches, and none whose id `b_N` is one `next_batch_seq` would issue
+  again.
 
 ## Independent sources and investors (stage 4)
 
@@ -234,8 +237,10 @@ so it answers the same after an export/import.
   else, so a URL keeps every character, `pages.header_meta`), first line of each name, valid
   values only (H-01: a domain normalised as §4 and a valid host; a Canonical an absolute
   http(s) URL with a valid host, compared with the page's URL as written). With no valid
-  Registrant line a page's registrant is its URL's host (lower-cased as written when it is
-  not a valid domain, so every page has an origin).
+  Registrant line a page's registrant is its URL's host (when it is not a valid domain:
+  as written, lower-cased, without surrounding whitespace, so every page has an origin).
+  `lineage.canonical_origin` makes every origin and `lineage.is_origin` is the one check an
+  import and the journal apply, so the service never writes an origin it cannot load.
 - Kind: `own` only when the registrant is the company's domain (with no Kind line, the
   URL's host must be too, H-02); any other page that is or would be `own` is `aggregator`.
   A lookalike states `Kind: own` with a valid Registrant other than its own host.

@@ -385,6 +385,12 @@ def dossier_from_doc(doc: dict[str, Any]) -> Dossier:
     return _stage3_dossier(doc, shape=4)
 
 
+def _issued_later(batch_id: str, next_seq: int) -> bool:
+    number = batch_id[2:] if batch_id.startswith("b_") else ""
+    return (number.isascii() and number.isdigit() and batch_id == f"b_{int(number)}"
+            and int(number) >= next_seq)
+
+
 def batch_from_doc(b: Any, state: State | None = None) -> Batch:
     """A batch of a stage-4 export (or the journal); checked against ``state`` when given."""
     _check(isinstance(b, dict) and _is_str(b.get("id")) and 0 < len(b["id"]) <= 64, "batch id")
@@ -469,6 +475,9 @@ def import_state(envelope: dict[str, Any]) -> State:
         for b in _list_of_objects(raw, "batches"):
             batch = batch_from_doc(b, state)
             _check(batch.id not in state.batches, "duplicate batch")
+            # the service numbers batches b_1, b_2, ...: none may be one it would issue later,
+            # or a new batch would take its id and replace it (S4-096)
+            _check(not _issued_later(batch.id, seq), "batch id at or after next_batch_seq")
             state.batches[batch.id] = batch
     for r in _list_of_objects(raw, "responses"):
         scope = (r.get("user_id"), r.get("key"), r.get("method"), r.get("path"))

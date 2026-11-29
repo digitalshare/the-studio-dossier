@@ -201,7 +201,14 @@ def _close_interrupted(state: State, dossier: Dossier, running: dict[str, Any]) 
     dossier.build = None
     batch = state.batches.get(running.get("batch_id") or "")
     if batch is not None:
-        batch.spent_completed += spent
+        # Every unit is reserved against the batch before it is sent, so this stays within
+        # its budget; should a journal hold more, the batch is counted full rather than
+        # left unloadable (a restart must never fail on it).
+        room = batch.budget_units - batch.spent_completed
+        if spent > room:
+            log.error("interrupted build of %s counts %d units, %d left in batch %s",
+                      dossier.domain, spent, room, batch.id)
+        batch.spent_completed += min(spent, max(0, room))
 
 
 class _transaction:

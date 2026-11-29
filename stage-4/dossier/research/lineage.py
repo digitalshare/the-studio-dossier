@@ -27,22 +27,35 @@ class Lineage(NamedTuple):
     first_published_by: str | None
 
 
+MAX_ORIGIN = 2048
+
+
+def canonical_origin(host: str) -> str | None:
+    """The origin a page host gives: normalised as a domain where it is one; otherwise as
+    written, lower-cased and without surrounding whitespace (an underscore, say). None for
+    a host that is empty or too long. Whatever it returns passes ``is_origin`` (R1)."""
+    host = host.strip()
+    origin = (normalise_domain(host) or host.lower()) if host else ""
+    return origin if is_origin(origin) else None
+
+
 def is_origin(value: object) -> bool:
-    """Whether ``value`` is an origin this service can produce: a non-empty, lower-case
-    host name (normalised as a domain where it is one). The one check both for what the
-    engine records and for what an import or the journal accepts (R1)."""
-    return isinstance(value, str) and 0 < len(value) <= 2048 and value == value.lower()
+    """Whether ``value`` has the form of an origin this service produces: non-empty, at
+    most 2048 characters, lower-case, with no surrounding whitespace. The one check for
+    what the engine records (``canonical_origin``) and what an import or the journal
+    accepts, so the service never writes an origin it cannot load (R1)."""
+    return (isinstance(value, str) and 0 < len(value) <= MAX_ORIGIN
+            and value == value.strip() and value == value.lower())
 
 
 def url_host(url: str) -> str | None:
-    """The host of ``url``, normalised as a domain (port and userinfo are not part of it);
-    a host that is not a valid domain (an underscore, say) stays as written, lower-cased,
-    so a page always has a registrant and an origin."""
+    """The host of ``url`` as an origin (port and userinfo are not part of it), so a page
+    always has a registrant and an origin when it has a host."""
     try:
         host = urlsplit(url).hostname
     except ValueError:
         return None
-    return (normalise_domain(host) or host.lower()) if host else None
+    return canonical_origin(host) if host else None
 
 
 def valid_domain(value: str) -> str | None:

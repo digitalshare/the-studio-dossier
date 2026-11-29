@@ -421,9 +421,9 @@ class Gateway:
                     self._fast = False
                     charge()
                     raise CallFailed(f"{what}: no answer", lost=True) from exc
-                except asyncio.CancelledError:
+                except BaseException:  # cancelled, or anything unforeseen
                     if sent:
-                        charge()  # once sent, it costs (spec §9)
+                        charge()  # once sent, it costs (spec §9); nothing stays outstanding
                     raise
                 self._timed(started)
                 self._answered.add(method)
@@ -556,12 +556,12 @@ class Gateway:
             if not acquiring.done():
                 acquiring.cancel()
                 await asyncio.gather(acquiring, return_exceptions=True)
-        handle = acquiring.result() if not acquiring.cancelled() else None
-        if evicted.is_set():
-            if handle is not None:
-                pool.give_back(handle, healthy=True)
+        if evicted.is_set():  # its unit is gone already: whatever the wait came to, no load
+            if (acquiring.done() and not acquiring.cancelled()
+                    and acquiring.exception() is None):
+                pool.give_back(acquiring.result(), healthy=True)
             return _EVICTED
-        return handle
+        return acquiring.result()  # a session, or KernelUnavailable
 
     async def _kernel_attempts(self, pool: KernelPool, url: str, load: dict[str, bool],
                                ticket: int, evicted: asyncio.Event) -> Any:

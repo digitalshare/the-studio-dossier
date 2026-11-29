@@ -192,7 +192,10 @@ def test_the_gateway_saves_units_before_a_call_and_settles_them_with_its_answer(
 
 ODD = ["https://my_blog.example.test/post", "https://My_Site.TEST:8443/a", "https://1.2.3.4/x",
        "https://xn--bcher-kva.test/b", "https://münchen.test/c", "https://[::1]/d",
-       "https://user:pw@Sub_Domain.example.test/e"]
+       "https://user:pw@Sub_Domain.example.test/e",
+       # whitespace at either end of a host that is not a domain (WI-4.3 B1)
+       "https://my_blog.test /p", "https:// lead_space.test/p", "https://nbsp_end.test\xa0/p",
+       "https://\u3000ideo_space.test/p", "https://fs_end.test\x1c/p"]
 
 
 def test_origins_from_odd_hosts_survive_export_import_and_restart(data_dir):
@@ -221,4 +224,99 @@ def test_origins_from_odd_hosts_survive_export_import_and_restart(data_dir):
         assert (await b.http.get(f"/dossiers/{ACME}", headers=h)).json() == before
         origins = sorted(c["origin"] for c in before["fields"]["ceo"]["candidates"])
         assert "my_blog.example.test" in origins and "my_site.test" in origins
+        assert {"my_blog.test", "lead_space.test", "nbsp_end.test", "ideo_space.test",
+                "fs_end.test"} <= set(origins)  # stripped, so the loader takes them
     asyncio.run(body())
+
+
+def test_every_origin_the_engine_can_make_passes_the_one_check():
+    """R1: ``canonical_origin`` (what the engine records) never yields a value that
+    ``is_origin`` (what an import and the journal accept) refuses."""
+    import random
+
+    from dossier.research.lineage import canonical_origin, is_origin
+
+    rng = random.Random(7)
+    alphabet = " \t\xa0\u3000\x1c\x1f_-.aZ09\u0130\u1e9e\u2126\u212a\u00df\u03a3"
+    for _ in range(20000):
+        host = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 14)))
+        origin = canonical_origin(host)
+        assert origin is None or is_origin(origin), (host, origin)
+    assert canonical_origin(" \xa0") is None and canonical_origin("x" * 2049) is None
+
+
+async def _with_batch(svc):
+    await svc.http.post("/_test/reset", json=FIXTURE)
+    token = (await svc.http.post("/auth/login", json={
+        "email": "ada@example.com", "password": "correct horse"})).json()["token"]
+    h = {"Authorization": f"Bearer {token}", "Idempotency-Key": "b"}
+    r = await svc.http.post("/batches", json={"domains": [ACME], "budget_units": 50}, headers=h)
+    assert r.status_code == 202
+    await svc.settle()
+    return h
+
+
+def test_an_import_whose_next_batch_id_is_taken_is_refused(data_dir):
+    """S4-096: a state holding b_1 with next_batch_seq 1 would let the next batch take
+    b_1 and replace the imported one; it is refused, the state left as it was."""
+    async def body():
+        a = Service()
+        h = await _with_batch(a)
+        exported = (await a.http.get("/_test/export")).json()
+        assert exported["state"]["next_batch_seq"] == 2
+        for seq in (1, 0):
+            bad = {**exported, "state": {**exported["state"], "next_batch_seq": seq}}
+            assert (await a.http.post("/_test/import", json=bad)).status_code == 422
+        renamed = {**exported["state"], "batches": [
+            {**exported["state"]["batches"][0], "id": "b_7"}]}
+        assert (await a.http.post("/_test/import",
+                                  json={**exported, "state": renamed})).status_code == 422
+        other = {**exported["state"], "batches": [
+            {**exported["state"]["batches"][0], "id": "b_01"}]}  # not an id it issues
+        assert (await a.http.post("/_test/import",
+                                  json={**exported, "state": other})).status_code == 204
+        assert (await a.http.post("/_test/import", json=exported)).status_code == 204
+        h2 = {**h, "Idempotency-Key": "b2"}
+        r = await a.http.post("/batches", json={"domains": ["bolt.test"], "budget_units": 9},
+                              headers=h2)
+        assert r.json()["batch_id"] == "b_2"
+        assert (await a.http.get("/batches/b_1", headers=h)).json()["dossiers"][0]["domain"] == ACME
+    asyncio.run(body())
+
+
+class Unforeseen(Exception):
+    pass
+
+
+def test_a_call_failing_unforeseen_after_its_send_leaves_nothing_outstanding():
+    """WI-4.3 S2: whatever ends a sent call, its units are settled (charged, as a sent call
+    costs), so nothing stays outstanding for a restart to count twice."""
+    from test_research import FULL, FakeRouter, run_engine_job
+
+    class Breaks(FakeRouter):
+        async def search(self, query, **kwargs):
+            await super().search(query, **kwargs)
+            raise Unforeseen("a reply nobody expected")
+
+    events = []
+    try:
+        run_engine_job(Breaks(FULL), record_outstanding=lambda d, save: events.append(d))
+    except Unforeseen:
+        pass
+    assert any(d > 0 for d in events) and sum(events) == 0
+
+
+def test_a_restart_never_fails_on_a_batch_counted_past_its_budget(data_dir):
+    """WI-4.3 S2: should a journal hold more in flight than a batch has left, the restart
+    still starts, the batch counted full (never past its budget, so it exports and
+    imports again)."""
+    from dossier.journal import _close_interrupted
+    from dossier.store import Batch, State
+
+    state = State()
+    dossier = state.add_dossier(ACME)
+    state.batches["b_1"] = Batch(id="b_1", owner="u", budget_units=10, domains=[ACME],
+                                 started=[ACME], spent_completed=8)
+    _close_interrupted(state, dossier, {"started_at": NOW, "spent": 2, "outstanding": 3,
+                                        "batch_id": "b_1"})
+    assert dossier.spent_completed == 5 and state.batches["b_1"].spent_completed == 10
