@@ -81,8 +81,7 @@ S4-001, S4-003, S4-005, S4-007, S4-011, S4-012, S4-013, S4-015, S4-016, S4-019, 
 | batch budget 600 | not given | 96/96 | 6.14 | via the producer; with 12 strict candidate-level problems; revision not given |
 | batch budget 400 | to measure | to measure | to measure | asked of the editor's run list |
 | batch budget 300 | to measure | to measure | to measure | same |
-| rejected: aimed investors search | not given | not given | 7.88 | quoted by the producer; no record in the repository |
-| rejected: no name searches | not given | one field fewer than shipped (as quoted) | 6.17 | same; rejected because it loses a field |
+| rejected: aimed investors search, and: no name searches | see the two-pass table below | | 7.88 and 6.17 | as reported by the director |
 | render-only route, stage 4 | to measure | to measure | to measure | no real-mock stage-4 figure has reached this seat |
 | (for context) render, STAGE 3 | 960 / 960 / 931 | 84/84 | 11.43 | producer at stage-3 acceptance; 84 fields, not comparable one to one |
 
@@ -97,4 +96,21 @@ This seat's own fake-provider counts. They check behaviour and are **not** the e
 
 What the final report must not claim: that 6.14 is the shipped single-build cost (it is a tight-batch figure, with candidate-level differences); that a floor is attainable; or that a stage-3 figure compares directly with stage 4.
 
-Missing for the report: units and correct-field counts behind 7.88 and 6.17, and which field is lost; the revision of each meter figure; both epochs.
+### Two passes (epoch 0 + epoch 1, 192 fields), as sent by the producer after the table above
+
+These replace "not given" for the rejected alternatives. The labels are the producer's wording: **as reported by the director at revision X**. This seat measured none of them.
+
+| strategy | units e0 / e1 | correct of 192 | units per correct | revision | note |
+|---|---|---|---|---|---|
+| SHIPPED single builds, kernel | 711 / 751 | 192 | 7.61 | f8a1a20 and fde764d | |
+| SHIPPED single builds, render | 927-958 / 912-932 | 191-192 | not given | f8a1a20 and fde764d (as sent for shipped builds) | budget-bound at brightwater |
+| rejected: aimed investors lite search | 736 / 776 | 192 | 7.88 | 4d2b20a | costs more for the same fields |
+| rejected: no name searches | 587 / 591 | 191 | 6.17 | f8a1a20 | drops brightwater funding_total (e1); also loses 6 candidate sets and 13 /values rows |
+| FLOOR kernel, hindsight (this seat) | 536 / 543 | 192 if all were reached | 5.62 | 9bdd4c4 | not reachable |
+| FLOOR render uncapped, hindsight (this seat) | 936 / 953 | 192 if all were reached | 9.84 | 9bdd4c4 | ignores the 80 cap |
+
+- Kernel units in epoch 0, as reported by the director: searches 192, research 300, kernel loads 218, originals 1, overflow renders 0 (total 711).
+- Arithmetic checked by this seat: 7.61, 7.88 (1512/192) and 6.17 (1178/191, per CORRECT field, so over 191) agree with the units given, and the split adds to 711.
+- **One figure doesn't agree.** The aimed search is described as "24 and 23 more than shipped", but 736 and 776 are each 25 above 711 and 751. It may be that shipped at 4d2b20a was 712 / 753, which hasn't been given. Compare like with like: same revision, or remeasure on R.
+- The 7.53 unconstrained-batch figure (723 units, one pass) is a batch run at bdf5c99; single builds in epoch 0 are given as 711. They are different runs.
+- The final table is to come from the editor's meters on R (run-list steps 3 and 5). This table supplies the labels and the floor. Cautions adopted by the producer: 6.14 is a batch-600 figure, not the single-build cost; the floor is hindsight, not reachable; stage 3 is not comparable with stage 4.
