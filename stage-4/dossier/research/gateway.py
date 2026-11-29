@@ -130,12 +130,10 @@ class Budget:
             return False
         return self._pool is None or self._pool.can_afford(self._job.domain, cost + ahead)
 
-    def queue(self, ticket: int) -> asyncio.Event:
+    def queue(self, ticket: int, evicted: asyncio.Event) -> None:
         """A kernel read holding its unit waits for a session: it may be asked to give the
-        unit up (the event is set) until it is sent."""
-        evicted = asyncio.Event()
+        unit up (``evicted`` is set) until it is sent."""
         self._queued[ticket] = evicted
-        return evicted
 
     def unqueue(self, ticket: int) -> None:
         self._queued.pop(ticket, None)
@@ -153,6 +151,14 @@ class Budget:
                 self.settle(units, charged=False, ticket=later)
             self.unclaim(later)
             evicted.set()
+
+    def release(self, ticket: int) -> None:
+        """Give back whatever a kernel read still holds under ``ticket``, uncharged. The held
+        record is the one account of who owns a read's unit: a unit taken back is no longer
+        in it, so it is never settled twice (C-07, C-10)."""
+        units = self._held.get(ticket, 0)
+        if units:
+            self.settle(units, charged=False, ticket=ticket)
 
     def reserve_ahead(self, cost: int, ticket: int) -> bool:
         """Reserve ``cost`` for a need of ``ticket``'s page that goes ahead of unsent reads
@@ -467,7 +473,7 @@ class Gateway:
         ticket = self._tickets  # read order: earlier reads are the higher-priority pages
         self._ticket_by_url.setdefault(url, ticket)
         try:
-            text, held = await self._kernel_read(url, ticket)
+            text = await self._kernel_read(url, ticket)
             if text is _EVICTED:
                 raise CallFailed(f"read {url}: gave its units to a higher-ranked page")
             if text is _MISSING:
@@ -476,11 +482,10 @@ class Gateway:
                 if on_text is not None:
                     on_text(text)
                 return text, "kernel"
-            # A render, in the page's turn (N1): the kernel unit and claim give way to a
-            # request for the render's whole cost, which no lower-priority read can pass.
-            # Nothing is awaited between them, so no other read takes the units meanwhile.
-            if held:
-                self.budget.settle(held, charged=False, ticket=ticket)
+            # A render, in the page's turn (N1): the kernel unit (given back as the kernel
+            # read ended) and claim give way to a request for the render's whole cost, which
+            # no lower-priority read can pass. Nothing is awaited between them, so no other
+            # read takes the units meanwhile.
             self.budget.unclaim(ticket)
             if not await self.budget.reserve_render(RENDER_COST, ticket, self.out_of_time):
                 raise CallFailed(f"render {url}: no budget left")
@@ -491,10 +496,10 @@ class Gateway:
         finally:
             self.budget.unclaim(ticket)
 
-    async def _kernel_read(self, url: str, ticket: int) -> tuple[Any, int]:
-        """The page's kernel text, ``_MISSING`` for a page that does not exist, or None to
-        read it another way; and the units still reserved for it (for the caller to keep
-        for a render).
+    async def _kernel_read(self, url: str, ticket: int) -> Any:
+        """The page's kernel text, ``_MISSING`` for a page that does not exist, ``_EVICTED``
+        when it gave its unit up to a higher-ranked page (C-07), or None to read it another
+        way.
 
         A free session (idle, or one that may be opened) is always used. With none free the
         read joins the queue only when its expected wait fits ``_queue_wait_limit``. Its
@@ -502,25 +507,23 @@ class Gateway:
         2 further units a fallback render would need are claimed meanwhile (see Budget)."""
         pool = self._kernel
         if pool is None or not pool.usable() or self.out_of_time():
-            return None, 0
+            return None
         if not pool.has_free_session() and (
                 pool.expected_wait(self._kernel_load_time()) > self._queue_wait_limit()):
-            return None, 0
+            return None
         if not self.budget.reserve(KERNEL_COST, ticket):
-            return None, 0
+            return None
         self.budget.claim(ticket, RENDER_COST - KERNEL_COST)
-        evicted = self.budget.queue(ticket)  # unsent: may give its unit up (C-07)
+        evicted = asyncio.Event()  # set when it gives its unit up while unsent (C-07)
         load = {"charged": False}
-        keep = gone = False
         try:
             value = await self._kernel_attempts(pool, url, load, ticket, evicted)
-            gone = value is _EVICTED  # its unit was taken back already
-            keep = value is None and not load["charged"]  # kept for the render
-            return value, KERNEL_COST if keep else 0
+            return _EVICTED if evicted.is_set() else value
         finally:
+            # On every exit, cancellation included: whatever the read still holds goes
+            # back, through the held record only (a unit taken back is not in it).
             self.budget.unqueue(ticket)
-            if not (load["charged"] or keep or gone):
-                self.budget.settle(KERNEL_COST, charged=False, ticket=ticket)
+            self.budget.release(ticket)
 
     def _kernel_load_time(self) -> float:
         """How long one kernel load is expected to take: the pool's recent loads, or before
@@ -551,17 +554,30 @@ class Gateway:
         acquiring = asyncio.ensure_future(
             pool.acquire(max(0.0, self._queue_wait_limit()), queued_at))
         giving_up = asyncio.ensure_future(evicted.wait())
-        try:
-            await asyncio.wait({acquiring, giving_up}, return_when=asyncio.FIRST_COMPLETED)
-        finally:
+
+        def end_both() -> Any:
+            """Stop both waits, without awaiting anything (so no cancellation can land in
+            between); the session acquired, if any. A cancelled acquire gives back any
+            session it is handed itself (KernelPool.acquire)."""
             giving_up.cancel()
             if not acquiring.done():
                 acquiring.cancel()
-                await asyncio.gather(acquiring, return_exceptions=True)
+                return None
+            if acquiring.cancelled() or acquiring.exception() is not None:
+                return None
+            return acquiring.result()
+
+        try:
+            await asyncio.wait({acquiring, giving_up}, return_when=asyncio.FIRST_COMPLETED)
+        except BaseException:  # cancelled: a session already handed over goes back
+            handle = end_both()
+            if handle is not None:
+                pool.give_back(handle, healthy=True)
+            raise
+        handle = end_both()
         if evicted.is_set():  # its unit is gone already: whatever the wait came to, no load
-            if (acquiring.done() and not acquiring.cancelled()
-                    and acquiring.exception() is None):
-                pool.give_back(acquiring.result(), healthy=True)
+            if handle is not None:
+                pool.give_back(handle, healthy=True)
             return _EVICTED
         return acquiring.result()  # a session, or KernelUnavailable
 
@@ -571,6 +587,7 @@ class Gateway:
         is charged."""
         queued_at = time.monotonic()  # a retry keeps the read's place among waiting reads
         for _ in range(MAX_SESSIONS + 1):  # past every stale session to a fresh one
+            self.budget.queue(ticket, evicted)  # unsent again: its unit may be taken back
             try:
                 handle = await self._acquire_unless_evicted(pool, evicted, queued_at)
             except KernelUnavailable as exc:

@@ -541,3 +541,170 @@ def test_stale_idle_sessions_are_passed_over_for_a_fresh_one():
         return provider, router.opened, gw.budget.spent
     provider, opened, spent = asyncio.run(body())
     assert (provider, opened, spent) == ("kernel", 1, 1)
+
+
+# E1 (C-09, C-10): one record settles each unit; cancellation loses no unit or session.
+
+class _FakeSession:
+    def __init__(self, router):
+        self.router = router
+
+    async def goto(self, url, timeout=None):
+        took, outcome = self.router.plan(url)
+        await asyncio.sleep(took)
+        if outcome == "timeout":
+            raise asyncio.TimeoutError()
+        if outcome == "dies":
+            raise RuntimeError("session gone")
+        return SimpleNamespace(status_code=503 if outcome == "503" else 200)
+
+    async def read(self, format="text", timeout=None):
+        return SimpleNamespace(content="Kind: news\n\nAcme Robotics was founded in 2014.")
+
+    async def release(self):
+        await asyncio.sleep(0)
+
+
+class _FakeKernelRouter:
+    def __init__(self, plan, render=0.05, opens=None):
+        self.plan, self.render, self.opens = plan, render, opens
+
+    async def open_browser(self, provider):
+        if self.opens is not None:
+            await self.opens.wait()
+        return _FakeSession(self)
+
+    async def extract(self, url, **kwargs):
+        await asyncio.sleep(self.render)
+        return SimpleNamespace(documents=[SimpleNamespace(content="Acme Robotics x.")])
+
+
+def _checked_gateway(router, pool, units, domain="acme-robotics.test", batch=None, live=True):
+    """A Gateway whose budget checks the ledgers after every change: spent + reserved
+    within the budget, reserved never below 0, and, in a batch, the pool's count for this
+    build equal to spent + reserved and the pool never past its units."""
+    import time
+
+    from dossier.research import BuildJob
+    from dossier.research.gateway import Budget, Gateway
+
+    class Checked(Budget):
+        def settle(self, cost, charged, ticket=None):
+            super().settle(cost, charged, ticket)
+            self.check()
+
+        def reserve(self, cost, ticket=None, render=False):
+            ok = super().reserve(cost, ticket, render)
+            self.check()
+            return ok
+
+        def check(self):
+            assert 0 <= self.reserved and self.spent + self.reserved <= self._units
+            assert all(v > 0 for v in self._held.values())
+            if self._pool is not None:
+                assert self._pool._used[domain] == self.spent + self.reserved  # noqa: SLF001
+                assert sum(self._pool._used.values()) <= self._pool.units  # noqa: SLF001
+
+    job = BuildJob(domain=domain, previous={}, record_spend=lambda u: None, pool=batch)
+    gw = Gateway(router, job, time.monotonic() + 270, 30.0, False, live,
+                 asyncio.Semaphore(256), pool)
+    gw._answer_times = [0.05]  # noqa: SLF001
+    gw.budget = Checked(job, units)
+    return gw
+
+
+def test_a_read_evicted_then_cancelled_settles_its_unit_once():
+    """C-10: take-back settles the unit through the held record; the cancelled read then
+    finds nothing to give back, so neither ledger counts the unit twice."""
+    from dossier.research.kernel import KernelPool
+    from dossier.research.pool import BudgetPool
+
+    async def body():
+        opens = asyncio.Event()  # sessions never open: the read stays unsent
+        router = _FakeKernelRouter(lambda url: (0.01, "ok"), opens=opens)
+        batch = BudgetPool(10, 1)
+        batch.join("acme-robotics.test")
+        gw = _checked_gateway(router, KernelPool(router), 10, batch=batch)
+        read = asyncio.ensure_future(gw.read_page("u1"))
+        await asyncio.sleep(0.01)
+        assert gw.budget.reserved == 1 and batch._used["acme-robotics.test"] == 1  # noqa: SLF001
+        gw.budget.take_back(0, lambda: False)  # an earlier need takes the unit back
+        read.cancel()  # and the read is cancelled before it sees that
+        await asyncio.gather(read, return_exceptions=True)
+        return gw.budget, batch
+    budget, batch = asyncio.run(body())
+    assert (budget.reserved, budget.spent, budget._held) == (0, 0, {})  # noqa: SLF001
+    assert batch._used["acme-robotics.test"] == 0  # noqa: SLF001
+
+
+def test_random_cancellation_loses_no_session_and_no_unit():
+    """E1b: 300 rounds of reads cancelled at random moments (waiting, loading, rendering);
+    afterwards no unit is reserved, and all four sessions serve reads again."""
+    import random
+
+    from dossier.research.kernel import KernelPool
+
+    rng = random.Random(3)
+
+    async def body():
+        router = _FakeKernelRouter(lambda url: (rng.choice((0.0, 0.002, 0.01)),
+                                                rng.choices(("ok", "dies", "503"), (8, 1, 1))[0]),
+                                   render=0.003)
+        pool = KernelPool(router)
+        for _ in range(300):
+            gw = _checked_gateway(router, pool, 80)
+            reads = [asyncio.ensure_future(gw.read_page(f"u{i}")) for i in range(rng.randint(1, 9))]
+            await asyncio.sleep(rng.choice((0.0, 0.001, 0.003, 0.008)))
+            for r in reads:
+                if rng.random() < 0.7:
+                    r.cancel()
+            await asyncio.gather(*reads, return_exceptions=True)
+            assert gw.budget.reserved == 0 and not gw.budget._held  # noqa: SLF001
+        await asyncio.sleep(0.05)
+        assert pool._open == len(pool._idle) and pool._open <= 4  # noqa: SLF001
+        router.plan = lambda url: (0.02, "ok")
+        gw = _checked_gateway(router, pool, 80)
+        served = await asyncio.gather(*(gw.read_page(f"v{i}") for i in range(4)))
+        return [provider for _, provider in served]
+    assert asyncio.run(body()) == ["kernel"] * 4
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_ledgers_hold_at_every_step_in_a_tight_two_build_batch(seed):
+    """E1a: two builds share a tight batch; their reads fail, time out or are served at
+    random, renders take units back from queued reads (C-07). At every change of either
+    budget: spent + reserved within it, reserved never below 0, the pool's count equal to
+    spent + reserved; at the end nothing is reserved and the pool's count is what was spent."""
+    import random
+
+    from dossier.research.gateway import CallFailed
+    from dossier.research.kernel import KernelPool
+    from dossier.research.pool import BudgetPool
+
+    rng = random.Random(seed)
+    outcomes = {f"{b}{i}": (rng.choice((0.005, 0.02, 0.06)),
+                            rng.choices(("ok", "dies", "503"), (7, 1, 1))[0])
+                for b in "ab" for i in range(12)}
+
+    async def body():
+        router = _FakeKernelRouter(lambda url: outcomes[url], render=0.01)
+        pool = KernelPool(router)
+        batch = BudgetPool(rng.randint(6, 24), 2)
+        gws = {}
+        for b, domain in (("a", "a.test"), ("b", "b.test")):
+            batch.join(domain)
+            gws[b] = _checked_gateway(router, pool, 80, domain=domain, batch=batch)
+
+        async def one(b, i):
+            try:
+                await gws[b].read_page(f"{b}{i}")
+            except CallFailed:
+                pass
+        await asyncio.gather(*(one(b, i) for b in "ab" for i in range(12)))
+        return gws, batch
+    gws, batch = asyncio.run(body())
+    for b, domain in (("a", "a.test"), ("b", "b.test")):
+        budget = gws[b].budget
+        assert budget.reserved == 0 and not budget._held  # noqa: SLF001
+        assert batch._used[domain] == budget.spent  # noqa: SLF001
+    assert sum(g.budget.spent for g in gws.values()) <= batch.units
