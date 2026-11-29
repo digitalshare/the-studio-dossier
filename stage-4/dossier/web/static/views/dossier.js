@@ -211,7 +211,7 @@ function executivesCard(field, d) {
 }
 
 // The investors (stage 4): the members, each in one compact row with its own independent
-// sources and the pages naming it (their excerpts are on the evidence screen), then the names
+// sources and the pages naming it, each quote on one clamped line, then the names
 // that only one independent source gives (not members). A stage-1, 2 or 3 API has no such
 // field.
 function investorsCard(field, d) {
@@ -238,6 +238,8 @@ function investorsCard(field, d) {
           h("p", { class: "muted" }, sourcesText(origins)),
           h("ul", { class: "cited", "aria-label": `${name} sources` }, sources.map((c, i) =>
             h("li", {},
+              // the quote on one line, clamped; the whole of it is in the page and its title
+              h("blockquote", { class: "excerpt-line", title: c.excerpt }, `“${c.excerpt}”`),
               safeLink(c.url, c.url, { class: "break", id: `investor-link-${n + 1}-${i + 1}` }),
               " ", h("span", { class: "muted" }, factsText(c, origins.length > 1)))))));
     })) : null,

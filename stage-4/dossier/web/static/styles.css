@@ -170,6 +170,10 @@ input[type="text"], input[type="email"], input[type="password"], input[type="sea
 .members.compact .member-name { font-size: 1rem; }
 .members.compact dd > .muted { margin: 0 0 var(--space-1); font-size: 0.88rem; }
 .cited { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); font-size: 0.88rem; }
+.cited > li { min-width: 0; }
+.cited .excerpt-line { margin: 0; padding-left: var(--space-2); border-left: 3px solid var(--line); color: var(--ink);
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1;
+  overflow-wrap: anywhere; }
 .exec-title h3 { font-size: 1rem; margin: 0; }
 .exec-title .section-head { margin-bottom: var(--space-2); }
 

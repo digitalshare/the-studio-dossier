@@ -178,7 +178,7 @@ Behaviour worth knowing:
   fields (the screens' test ids name those six).
 - Investors (stage 4) appear as a full-width card after Executives on the dossier screen
   (one compact row per investor: its own independent sources and the pages naming it,
-  whose excerpts are on the evidence screen; then the names one independent source gives,
+  each quote on one clipped line (whole on the evidence screen); then the names one independent source gives,
   which are not listed; with names but no member it says "No name meets the rule yet") and
   as a section on the evidence screen (members first, then the names not listed, each with
   its own independent sources and candidates). Every field card and evidence section says
