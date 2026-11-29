@@ -452,6 +452,62 @@ def test_c07_queued_reads_give_way_to_an_earlier_pages_render(failure):
     assert budget.spent <= 24 and budget.reserved == 0 and not budget._held  # noqa: SLF001
 
 
+def test_c07_an_evicted_read_keeps_its_turn_when_units_come_free(monkeypatch):
+    """N1 with C-07 (the flake of the B2 probe under load): a queued read that gave its
+    unit up to an earlier render still renders before a lower-priority page once units
+    come free. 8 units, reads a1 a2 b c d in that order: d's kernel read fails at once, b's
+    after 0.05 s while c is still queued (b's render takes c's unit back), and a1 a2 are
+    served at 0.1 s, which frees their claims: 5 units are left, enough for one render, and
+    it is c's, not d's."""
+    import time
+
+    import dossier.research.gateway as gateway
+    from dossier.research import BuildJob
+    from dossier.research.gateway import Budget, CallFailed, Gateway
+
+    async def attempts(self, pool, url, load, ticket, evicted):
+        if url == "d":
+            return None
+        if url == "b":
+            await asyncio.sleep(0.05)
+            return None
+        if url == "c":  # waits for a session, unsent, until its unit is taken back
+            self.budget.queue(ticket, evicted)
+            await evicted.wait()
+            return gateway._EVICTED  # noqa: SLF001
+        await asyncio.sleep(0.1)
+        self.budget.sent(gateway.KERNEL_COST)
+        self.budget.answered(gateway.KERNEL_COST, charged=True, ticket=ticket)
+        return "Acme Robotics was founded in 2014."
+
+    monkeypatch.setattr(Gateway, "_kernel_attempts", attempts)
+    rendered = []
+
+    class Router:
+        async def extract(self, url, **kwargs):
+            rendered.append(url)
+            return SimpleNamespace(documents=[SimpleNamespace(content="Acme Robotics x.")])
+
+    async def body():
+        job = BuildJob(domain="acme-robotics.test", previous={}, record_spend=lambda u: None)
+        pool = SimpleNamespace(usable=lambda: True, has_free_session=lambda: True)
+        gw = Gateway(Router(), job, time.monotonic() + 270, 30.0, False, False,
+                     asyncio.Semaphore(64), kernel=pool)
+        gw.budget = Budget(job, 8)
+
+        async def one(url):
+            try:
+                return (await gw.read_page(url))[1][0]
+            except CallFailed:
+                return "-"
+        marks = await asyncio.gather(*(one(u) for u in ("a1", "a2", "b", "c", "d")))
+        return "".join(marks), gw.budget
+    marks, budget = asyncio.run(body())
+    assert marks == "kknn-", marks
+    assert sorted(rendered) == ["b", "c"]
+    assert (budget.spent, budget.reserved, budget._held) == (8, 0, {})  # noqa: SLF001
+
+
 def _session_harness(goto, units, sessions_idle=0, idle_goto=None):
     """A Gateway over a fake kernel whose loads run ``goto(url)``; ``sessions_idle``
     sessions sit idle at the start and load with ``idle_goto`` (stale ones)."""

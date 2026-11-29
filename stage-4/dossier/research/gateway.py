@@ -500,8 +500,6 @@ class Gateway:
         self._ticket_by_url.setdefault(url, ticket)
         try:
             text = await self._kernel_read(url, ticket)
-            if text is _EVICTED:
-                raise CallFailed(f"read {url}: gave its units to a higher-ranked page")
             if text is _MISSING:
                 return None, "kernel"
             if text is not None:
@@ -511,7 +509,9 @@ class Gateway:
             # A render, in the page's turn (N1): the kernel unit (given back as the kernel
             # read ended) and claim give way to a request for the render's whole cost, which
             # no lower-priority read can pass. Nothing is awaited between them, so no other
-            # read takes the units meanwhile.
+            # read takes the units meanwhile. A read whose queued kernel read gave its unit
+            # up to an earlier need (C-07) asks here too: should units come free later, they
+            # go to this page before any lower-priority page's render.
             self.budget.unclaim(ticket)
             if not await self.budget.reserve_render(RENDER_COST, ticket, self.out_of_time):
                 raise CallFailed(f"render {url}: no budget left")
@@ -523,9 +523,9 @@ class Gateway:
             self.budget.unclaim(ticket)
 
     async def _kernel_read(self, url: str, ticket: int) -> Any:
-        """The page's kernel text, ``_MISSING`` for a page that does not exist, ``_EVICTED``
-        when it gave its unit up to a higher-ranked page (C-07), or None to read it another
-        way.
+        """The page's kernel text, ``_MISSING`` for a page that does not exist, or None to
+        read it another way (also when, still queued, it gave its unit up to a higher-ranked
+        page's need, C-07: it leaves the queue without loading).
 
         A free session (idle, or one that may be opened) is always used. With none free the
         read joins the queue only when its expected wait fits ``_queue_wait_limit``. Its
@@ -544,7 +544,7 @@ class Gateway:
         load = {"charged": False}
         try:
             value = await self._kernel_attempts(pool, url, load, ticket, evicted)
-            return _EVICTED if evicted.is_set() else value
+            return None if evicted.is_set() else value
         finally:
             # On every exit, cancellation included: whatever the read still holds goes
             # back, through the held record only (a unit taken back is not in it).

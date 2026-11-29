@@ -380,8 +380,9 @@ or later reads still hold units that may come free. A kernel read that holds its
 has not been sent (queued for a session) gives it up to an earlier ticket's need, the
 lowest-ranked such read first (ruling C-07): a render after a kernel failure, timeout or
 rejected text, or an original's fetch for that page. The unit leaves the build budget and
-the batch pool together, and the read leaves the queue unread; nothing is sent without a
-reserved unit. A read's units are recorded under its ticket, and only that record settles
+the batch pool together, and the read leaves the queue without loading; nothing is sent
+without a reserved unit. It then asks for a render in its own turn, like a failed read, so
+units that come free later go to it before any lower-priority page's render. A read's units are recorded under its ticket, and only that record settles
 them: a unit taken back leaves the record, so a read evicted and then cancelled settles
 nothing twice; a read cancelled while it waits for a session gives back any session it was
 handed. So a failed read's render keeps its turn: no lower-priority page is read
