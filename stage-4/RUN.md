@@ -77,9 +77,10 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
   row, written once; a running build's start, batch, spend and outstanding units), the
   feed and its counters, batches, and the clock once set. A provider call's units are
   written as outstanding before the call is sent and settled with its answer in the same
-  write as any charge (ruling H-13), so no billed unit is lost at a kill. A call cancelled
-  once sent is charged; one that fails here, before any request is known to have gone, is
-  not. Reset and import
+  write as any charge (ruling H-13), so no billed unit is lost at a kill. A call is charged
+  on every exit once its request may have gone (an answer, a lost call, a cancellation or
+  any unforeseen error); one that fails while its request is built, before anything is sent,
+  is not. Reset and import
   rewrite it in one transaction. A failed commit, or a transaction that cannot start, stops
   the process (exit 70), so the restart serves what the disk holds. On start the file is
   loaded; a build that was running at the stop ends `failed` at once (ruling H-12): logged

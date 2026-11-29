@@ -293,25 +293,25 @@ class Unforeseen(Exception):
     pass
 
 
-def test_an_unforeseen_failure_leaves_nothing_outstanding_and_costs_nothing():
-    """WI-4.3 S2: an error raised here rather than by a provider (say, building the request
-    fails) settles the call's units: nothing stays outstanding, and since no request is known
-    to have gone, nothing is charged."""
-    from test_research import FULL, FakeRouter
-
-    class Breaks(FakeRouter):  # every call fails before any request goes
-        async def search(self, query, **kwargs):
-            raise Unforeseen("a request that could not be built")
-
-        async def submit_research(self, query, **kwargs):
-            raise Unforeseen("a request that could not be built")
-
-        async def extract(self, url, **kwargs):
-            raise Unforeseen("a request that could not be built")
-
+def _unforeseen_spend(sync):
+    """Spend and outstanding changes of a build whose every provider call fails with an
+    unforeseen error: raised while the request is built (``sync``), or after it was sent."""
     from dossier.research import BuildJob
     from dossier.research.engine import Settings, WebEngine
 
+    from test_research import FULL, FakeRouter
+
+    def failing(name):
+        if sync:
+            def method(self, *args, **kwargs):  # raises before any request exists
+                raise Unforeseen(f"{name}: a request that could not be built")
+        else:
+            async def method(self, *args, **kwargs):  # raises once the request went
+                raise Unforeseen(f"{name}: a reply nobody expected")
+        return method
+
+    Breaks = type("Breaks", (FakeRouter,), {n: failing(n) for n in
+                                            ("search", "submit_research", "extract")})
     events, spent = [], []
 
     async def body():
@@ -321,7 +321,21 @@ def test_an_unforeseen_failure_leaves_nothing_outstanding_and_costs_nothing():
                        record_outstanding=lambda d, save: events.append(d))
         await asyncio.gather(engine.research(job), return_exceptions=True)
     asyncio.run(body())
+    return events, spent
+
+
+def test_an_error_before_sending_costs_nothing_and_leaves_nothing_outstanding():
+    """S2a / F4: an error raised while a request is built (nothing has gone) is withdrawn:
+    0 charged, nothing outstanding."""
+    events, spent = _unforeseen_spend(sync=True)
     assert any(d > 0 for d in events) and sum(events) == 0 and sum(spent) == 0
+
+
+def test_an_unforeseen_error_after_sending_is_charged_and_settled():
+    """F4: once a request may have gone, any exit charges it (it may be billed), and its
+    outstanding units are settled in the same step."""
+    events, spent = _unforeseen_spend(sync=False)
+    assert any(d > 0 for d in events) and sum(events) == 0 and sum(spent) > 0
 
 
 def test_a_cancelled_sent_call_is_charged_and_settled():

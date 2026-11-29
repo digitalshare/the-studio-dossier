@@ -413,9 +413,14 @@ class Gateway:
                             raise CallFailed(f"{what}: no time left")
                         self.budget.sent(cost)
                         sent = True
+                        try:
+                            request = call()  # built here; nothing has gone yet
+                        except Exception:
+                            unsent()  # it never went: nothing outstanding or charged
+                            raise
                         started = time.monotonic()
                         result = await asyncio.wait_for(
-                            call(), min(self._call_timeout + 5, self.remaining()))
+                            request, min(self._call_timeout + 5, self.remaining()))
                 except ExtractFailedError:
                     self._timed(started)
                     self._answered.add(method)
@@ -446,8 +451,9 @@ class Gateway:
                     if sent:
                         charge()  # once sent, it costs (spec §9); nothing stays outstanding
                     raise
-                except Exception:  # unforeseen, raised here rather than by the provider
-                    unsent()  # no request is known to have gone: nothing outstanding or charged
+                except Exception:  # unforeseen, once the request may have gone
+                    if sent:
+                        charge()  # sent: it may be billed, so it is counted (S2a)
                     raise
                 self._timed(started)
                 self._answered.add(method)
