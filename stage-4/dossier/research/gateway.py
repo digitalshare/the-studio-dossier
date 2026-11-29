@@ -170,6 +170,20 @@ class Budget:
         return self.reserve(cost)
 
     def settle(self, cost: int, charged: bool, ticket: int | None = None) -> None:
+        """A reservation of ``cost`` ends, spent (charged) or given back. More than is
+        reserved can never be given back: that would hand the build (and the batch) units
+        it never had. Such a settle is refused and logged loudly; a charge is still counted
+        in full, since it was billed."""
+        if cost > self.reserved:
+            log.error("%s: settling %d units with %d reserved (charged %s): refused beyond "
+                      "the reservation", self._job.domain, cost, self.reserved, charged)
+            unreserved = cost - self.reserved
+            cost = self.reserved
+            if charged:
+                self.spent += unreserved
+                self._job.record_spend(unreserved)
+                if self._pool is not None:
+                    self._pool.charge_unreserved(self._job.domain, unreserved)
         self.reserved -= cost
         if self._pool is not None:
             self._pool.settle(self._job.domain, cost, charged)

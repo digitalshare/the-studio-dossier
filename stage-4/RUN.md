@@ -271,7 +271,12 @@ so it answers the same after an export/import.
   before it ends. An original is obtained once per build: from this build's browser read of
   it when one has started in the round, else by one plain Nimble extract (1 unit; Tavily's,
   2 units, only when Nimble refused or lost it), shared by every page that needs it; the URL
-  then counts as obtained, so no later round reads it again. A page fetched only for its
+  then counts as obtained, so no later round reads it again. An original that is the
+  round's read waiting for the held unit is read at once, as evidence, not fetched for its
+  header. When this build's read of it was served no page, it is not fetched again (its
+  host stands in); when that read failed, it is fetched with the unit booked for it. A unit booked for an
+  original is used by that page's own fetch or given back, exactly once; the budget refuses
+  (and logs) any give-back beyond what is reserved. A page fetched only for its
   origin is not evidence (H-04). If no provider can serve it in budget and time, its host
   stands in (logged). Origins are checked on import and when the journal loads by the same
   rule that produces them (`lineage.is_origin`), so any host the engine meets survives.

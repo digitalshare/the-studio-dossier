@@ -48,6 +48,11 @@ class BudgetPool:
         if not charged:
             self._used[build] -= cost
 
+    def charge_unreserved(self, build: str, cost: int) -> None:
+        """Units billed with no reservation behind them (a fault, logged by the build's
+        budget): counted as used all the same, so the batch's spend stays true."""
+        self._used[build] += cost
+
     def finish(self, build: str) -> None:
         """The build has ended: what it was granted and did not use goes back."""
         self._granted[build] = self._used[build]

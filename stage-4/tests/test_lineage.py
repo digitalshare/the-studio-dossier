@@ -408,3 +408,29 @@ def test_c08_a_later_need_cannot_take_the_held_unit_back():
     budget.queue(5, asyncio.Event())
     budget.take_back(1, lambda: False)            # an earlier need takes all it can
     assert budget.reserved == 1                   # only the queued read's unit went
+
+
+@pytest.mark.parametrize("kernel,units", [(False, 9), (True, 3)], ids=["render-9", "kernel-3"])
+def test_f2_an_original_waiting_in_the_round_is_read_as_evidence(kernel, units, monkeypatch):
+    """F2 (C-08): the copy's original is the round's own lowest-ranked page, the one that
+    waits for the held unit. It is read now, as evidence (its origin taken from that read),
+    not fetched for its header and then left unread: all three pages are read, no unit is
+    left while a page goes unread, and the origin is right."""
+    original = "https://wirepage.test/p"
+    pages = [copy_of("https://daily.test/p", original), plain("https://b.test/p"),
+             page(original, "Kind: news\nRegistrant: wire.test",
+                  "The legal name is Acme Robotics Ltd.")]
+
+    class SlowRenders(FakeRouter):
+        async def extract(self, url, provider_options=None, **kwargs):
+            if (provider_options or {}).get("render"):
+                await asyncio.sleep(0.05)
+            return await super().extract(url, provider_options, **kwargs)
+
+    router = None if kernel else SlowRenders(pages)
+    origins, budget, router = asyncio.run(_round(pages, units, monkeypatch, kernel=kernel,
+                                                 sessions=4, router=router))
+    assert all(loaded(router, p["url"]) for p in pages)
+    assert ("extract", original) not in router.calls  # no header-only fetch
+    assert origins["https://daily.test/p"] == "wire.test"
+    assert budget.spent == units and budget.reserved == 0

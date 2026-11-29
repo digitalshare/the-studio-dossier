@@ -34,7 +34,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Awaitable
+from typing import Any, Awaitable, TypeVar
 from urllib.parse import urlsplit
 
 from dossier.research import (EXECUTIVES, FIELD_NAMES, SUPPORT_FIELDS, BuildJob,
@@ -48,6 +48,7 @@ from dossier.research.pages import header_meta, page_sentences, snippet_sentence
 from dossier.research.support import (INVESTOR_PHRASES, STATEMENT_PHRASES, Company,
                                       investor_names, supported_values)
 
+T = TypeVar("T")
 log = logging.getLogger("dossier.research")
 
 # Words added to the company's domain or name to aim a search at one field, and the most
@@ -133,6 +134,7 @@ class _Build:
         self.parsed: dict[str, asyncio.Future[None]] = {}  # browser reads: done once parsed
         self.booked: set[str] = set()  # copies with a unit booked for their original
         self.held_unit = False  # a binding round holds 1 unit back for an original (C-08)
+        self.waiting: set[str] = set()  # the round's reads waiting for that unit
         self.reads: list[asyncio.Future[None]] = []         # every browser read started
         self.resolving: list[asyncio.Future[None]] = []     # origins being resolved
         self.queries: set[str] = set()
@@ -163,9 +165,9 @@ class _Build:
         budget = self.gw.budget
         reads = CITED_READS * self.gw.expected_read_cost()  # priced as reads would go now
         affordable = budget.can_afford(RESEARCH_COST + FIRST_SEARCHES * LITE + reads)
-        research = asyncio.ensure_future(
-            self._research(reserved=budget.reserve(RESEARCH_COST)) if affordable
-            else self._skip_research())
+        research = (self._reserved_task(self._research(reserved=True), RESEARCH_COST)
+                    if affordable and budget.reserve(RESEARCH_COST)
+                    else asyncio.ensure_future(self._skip_research()))
         try:
             await asyncio.gather(self._domain_search(),
                                  self._search(self._combined_query()))
@@ -210,7 +212,8 @@ class _Build:
             return True
         for _ in range(3 if retry_lost else 1):
             try:
-                hits = await self.gw.search(query, provider=provider, reserved=reserved)
+                attempt_reserved, reserved = reserved, False  # a reservation serves one try
+                hits = await self.gw.search(query, provider=provider, reserved=attempt_reserved)
             except CallFailed as exc:
                 log.info("%s: %s", self.company.domain, exc)
                 self.unanswered[query] = exc.refused or exc.lost
@@ -232,7 +235,29 @@ class _Build:
             if query not in self.queries and query not in chosen and self.gw.budget.can_afford(
                     LITE + keep) and self.gw.budget.reserve(LITE):
                 chosen.append(query)
-        return asyncio.gather(*(self._search(q, reserved=True) for q in chosen))
+        return asyncio.gather(*(self._reserved_task(self._search(q, reserved=True), LITE)
+                                for q in chosen))
+
+    def _reserved_task(self, call: Awaitable[T], cost: int) -> asyncio.Future[T]:
+        """Run ``call``, whose ``cost`` is reserved already and is settled once inside it
+        (Gateway._attempt). Should the task be cancelled before it ever starts, nothing
+        inside can settle it, so the reservation goes back here: once, never twice."""
+        started = False
+
+        async def run() -> T:
+            nonlocal started
+            started = True
+            return await call
+
+        def unstarted(task: asyncio.Future[T]) -> None:
+            if task.cancelled() and not started:
+                close = getattr(call, "close", None)
+                if close is not None:
+                    close()  # the coroutine never ran
+                self.gw.budget.settle(cost, charged=False)
+        task = asyncio.ensure_future(run())
+        task.add_done_callback(unstarted)
+        return task
 
     def _combined_query(self) -> str:
         return " ".join([self.company.domain, *COMBINED_KEYWORDS])
@@ -306,6 +331,7 @@ class _Build:
             self.held_unit = True
             keep = max(0, room - held) // cost
             urls, waiting = urls[:keep], urls[keep:]
+        self.waiting = set(waiting)
         reads = [self._start_read(url) for url in urls]
         try:
             if waiting:
@@ -313,11 +339,14 @@ class _Build:
                 self._release_held_unit()
                 room = self._room()
                 for url in waiting:
+                    if url not in self.waiting:  # a copy's origin lookup read it already
+                        continue
                     if room < cost or self.gw.out_of_time():
                         break
                     reads.append(self._start_read(url))
                     room -= cost
         finally:
+            self.waiting = set()
             self._release_held_unit()
         started = urls + [u for u in waiting if u in self.read]
         self.blind_reads += sum(1 for u in started
@@ -411,20 +440,34 @@ class _Build:
         browser read of it when one has started (waited for until its header is known),
         else from one header-only fetch shared by every page that needs it. None when there
         is no page there, or no provider could serve it (its host then stands for its
-        origin; logged). ``booked``: a unit is booked for this fetch."""
-        if url in self.parsed or url in self.originals:
-            if booked:  # not fetched by this page: the unit goes back
-                self.gw.budget.settle(EXTRACT_COST["nimble"], charged=False)
-            if url in self.parsed:
-                await asyncio.shield(self.parsed[url])
-        meta = self.evidence.meta(url)
-        if meta is not None:
-            return meta.lineage
-        if url not in self.originals:
-            self.read.add(url)  # obtained once: no later round reads it again (S2)
-            self.originals[url] = asyncio.ensure_future(
-                self._fetch_original(url, ticket, booked))
+        origin; logged). ``booked``: a unit is booked for this page's fetch; it is used by
+        that fetch, or given back once it is known that no fetch of this page is needed."""
+        if url in self.waiting:  # held back in this round (C-08): read it now, as evidence
+            self.waiting.discard(url)
+            if self._room() + (EXTRACT_COST["nimble"] if booked else 0) >= self.gw.read_cost():
+                booked = self._give_back(booked)
+                self._start_read(url)
+        if url in self.parsed and url not in self.originals:
+            await asyncio.shield(self.parsed[url])
+            meta = self.evidence.meta(url)
+            if meta is not None or url in self.read:  # had it, or was served no page
+                self._give_back(booked)
+                return None if meta is None else meta.lineage
+            # the read failed: fetch it, with the unit booked for it
+        if url in self.originals:  # another page's fetch of it, shared
+            self._give_back(booked)
+            return await asyncio.shield(self.originals[url])
+        self.read.add(url)  # obtained once: no later round reads it again (S2)
+        fetch = self._fetch_original(url, ticket, booked)
+        self.originals[url] = (self._reserved_task(fetch, EXTRACT_COST["nimble"]) if booked
+                               else asyncio.ensure_future(fetch))
         return await asyncio.shield(self.originals[url])
+
+    def _give_back(self, booked: bool) -> bool:
+        """A unit booked for a fetch that will not happen goes back; False from here on."""
+        if booked:
+            self.gw.budget.settle(EXTRACT_COST["nimble"], charged=False)
+        return False
 
     async def _fetch_original(self, url: str, ticket: int | None, booked: bool
                               ) -> Lineage | None:
