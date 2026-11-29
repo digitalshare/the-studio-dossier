@@ -50,6 +50,7 @@ class Handle:
 
     async def goto(self, url, timeout):
         self.url = url
+        self.router.sent.setdefault(url, time.monotonic())
         took, outcome = self.router.plan(url)
         await asyncio.sleep(took)
         if outcome == "timeout":
@@ -69,6 +70,7 @@ class Router:
     def __init__(self, plan=None, render_time=0.05, open_error=None):
         self.plan = plan or (lambda url: (0.05, "ok"))
         self.render_time, self.release_time, self.open_error = render_time, 0.01, open_error
+        self.sent, self.refused = {}, {}   # url -> when its load was sent / its read refused for budget
 
     async def open_browser(self, provider):
         if self.open_error:
@@ -129,9 +131,13 @@ async def run_pages(pages, plan, units, age, answer, load, render_time, live=Fal
             return "K" if provider == "kernel" else "n"
         except CallFailed as exc:
             # reserve_render gives the same words for "out of time" and "out of budget"
-            return "-" if "budget" in str(exc) and not gw.out_of_time() else "t"
+            if "budget" in str(exc) and not gw.out_of_time():
+                router.refused.setdefault(i, time.monotonic())
+                return "-"
+            return "t"
 
     marks = await asyncio.wait_for(asyncio.gather(*(one(i) for i in range(pages))), 120)
+    gw.probe_router = router
     return "".join(marks), job, gw, pool
 
 
@@ -186,7 +192,13 @@ async def b2_fuzz(n):
         if inversion(marks, "n"):
             problems.append("later-render")
         elif inversion(marks):
-            problems.append("later-kernel")
+            # C-07: a later kernel read whose load was already SENT when the earlier page was
+            # refused is an accepted limit (b); one still QUEUED then is a breach (a).
+            r = gw.probe_router
+            first = min(r.refused)
+            queued = [j for j in range(first + 1, len(marks)) if marks[j] == "K"
+                      and not (f"u{j}" in r.sent and r.sent[f"u{j}"] <= r.refused[first])]
+            problems.append("later-kernel-QUEUED" if queued else "later-kernel-sent")
         if job.spent > units:
             problems.append(f"spent {job.spent} > {units}")
         if leftovers(gw):
