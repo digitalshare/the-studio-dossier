@@ -390,3 +390,63 @@ def test_waiters_retry_when_the_pause_after_a_429_ends():
         return asyncio.get_running_loop().time() - started
     took = asyncio.run(body())
     assert took < 1.5
+
+
+@pytest.mark.parametrize("failure", ["timeout", "dies", "503"])
+def test_c07_queued_reads_give_way_to_an_earlier_pages_render(failure):
+    """C-07: 24 reads, 24 units; the first two kernel loads fail after 1 s while the rest
+    take 0.3 s. Their renders take units back from the lowest-ranked reads still queued
+    (never sent), so u0 and u1 are rendered and the last pages give way."""
+    import time
+
+    from dossier.research import BuildJob
+    from dossier.research.gateway import Budget, CallFailed, Gateway
+    from dossier.research.kernel import KernelPool
+
+    class Handle:
+        async def goto(self, url, timeout=None):
+            self.url = url
+            slow = url in ("u0", "u1")
+            await asyncio.sleep(1.0 if slow else 0.3)
+            if slow and failure == "timeout":
+                raise asyncio.TimeoutError()
+            if slow and failure == "dies":
+                raise RuntimeError("session gone")
+            return SimpleNamespace(status_code=503 if slow else 200)
+
+        async def read(self, format="text", timeout=None):
+            return SimpleNamespace(content="Kind: news\n\nAcme Robotics was founded in 2014.")
+
+        async def release(self):
+            pass
+
+    class Router:
+        async def open_browser(self, provider):
+            return Handle()
+
+        async def extract(self, url, **kwargs):
+            await asyncio.sleep(0.3)
+            return SimpleNamespace(documents=[SimpleNamespace(content="Acme Robotics x.")])
+
+    async def body():
+        job = BuildJob(domain="acme-robotics.test", previous={}, record_spend=lambda u: None)
+        router = Router()
+        pool = KernelPool(router)
+        pool._load_times.extend([0.3] * 5)  # noqa: SLF001
+        gw = Gateway(router, job, time.monotonic() + 270, 30.0, False, False,
+                     asyncio.Semaphore(256), pool)
+        gw._answer_times = [0.5]  # noqa: SLF001
+        gw.budget = Budget(job, 24)
+
+        async def one(i):
+            try:
+                return "K" if (await gw.read_page(f"u{i}"))[1] == "kernel" else "n"
+            except CallFailed:
+                return "-"
+        marks = "".join(await asyncio.gather(*(one(i) for i in range(24))))
+        return marks, gw.budget
+    marks, budget = asyncio.run(body())
+    assert marks[:2] == "nn", marks
+    first_unread = marks.find("-")
+    assert first_unread < 0 or "K" not in marks[first_unread:] and "n" not in marks[first_unread:]
+    assert budget.spent <= 24 and budget.reserved == 0 and not budget._held  # noqa: SLF001

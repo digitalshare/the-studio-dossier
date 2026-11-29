@@ -27,7 +27,7 @@ from dossier.domains import is_valid_host
 from dossier.errors import invalid
 from dossier.research import (ALL_FIELDS, EXEC_TITLES, EXECUTIVES, FIELD_NAMES, INTEGER_FIELDS,
                               INVESTORS, KINDS, PROVIDERS, Candidate, Candidates, Pages)
-from dossier.research.lineage import url_host
+from dossier.research.lineage import is_origin, url_host
 from dossier.research.selection import field_view, rank
 from dossier.research.support import HEADCOUNT_RANGES
 from dossier.store import Batch, Dossier, State, StoredResponse, User
@@ -228,8 +228,7 @@ def _candidate(name: str, c: Any, shape: int) -> Candidate:
     # A stage-4 export records each candidate's origin; where an export records none (an
     # earlier one never does), its URL's host stands in (ruling H-14).
     origin = c.get("origin") if shape >= 4 else None
-    _check(origin is None or (_is_str(origin) and origin == origin.strip().lower()
-                              and origin != ""), "candidate origin")
+    _check(origin is None or is_origin(origin), "candidate origin")
     origin = origin or url_host(url)
     return Candidate(value=_value("ceo" if title else name, c.get("value")), url=url,
                      excerpt=excerpt, provider=provider, kind=kind, published_at=published,

@@ -40,7 +40,7 @@ from urllib.parse import urlsplit
 from dossier.research import (EXECUTIVES, FIELD_NAMES, SUPPORT_FIELDS, BuildJob,
                               ResearchResult)
 from dossier.research.evidence import Evidence, supported_sentences
-from dossier.research.gateway import (PROVIDER_SLOTS, RESEARCH_COST,
+from dossier.research.gateway import (EXTRACT_COST, PROVIDER_SLOTS, RESEARCH_COST,
                                       SEARCH_COST, CallFailed, Gateway, Hit)
 from dossier.research.kernel import KernelPool, kernel_configured
 from dossier.research.lineage import Lineage, needs_original, origin_of
@@ -77,7 +77,6 @@ LITE = SEARCH_COST[("nimble", "lite")]
 # Units kept back for the pages the research cites until it answers (rulings B-07, B-19:
 # those pages are read first, and some are found no other way): six renders.
 CITED_READS = 6
-ORIGINALS_HELD = 1  # units each read round keeps free for an original (ruling H-03)
 FIRST_SEARCHES = 2 + len(AIMED_AT)  # the domain search, the combined one, the aimed ones
 _STATEMENT_ANY = re.compile(r"(?<![^\W_])(?:" + "|".join(
     re.escape(p) for phrases in (*STATEMENT_PHRASES.values(), INVESTOR_PHRASES) for p in phrases)
@@ -132,11 +131,12 @@ class _Build:
         self.read: set[str] = set()              # URLs whose browser text was asked for
         self.originals: dict[str, asyncio.Future[Lineage | None]] = {}  # header-only fetches
         self.parsed: dict[str, asyncio.Future[None]] = {}  # browser reads: done once parsed
+        self.booked: set[str] = set()  # copies with a unit booked for their original
         self.reads: list[asyncio.Future[None]] = []         # every browser read started
         self.resolving: list[asyncio.Future[None]] = []     # origins being resolved
-        self.held_for_originals = 0  # units the current read round keeps for originals
         self.queries: set[str] = set()
-        self.refused: dict[str, bool] = {}       # query -> its last failure was a refusal
+        # query -> its last failure was the provider's (refused or lost), not the build's
+        self.unanswered: dict[str, bool] = {}
         self.blind_reads = 0
         self.researched = False                  # the research has answered or failed
         # Pages the last ready build drew candidates from (B-06), and every page an earlier
@@ -160,7 +160,7 @@ class _Build:
         # first searches and then six reads of the pages it cites, at the real price, still
         # fit (ruling H-09), which a batch's share may not allow.
         budget = self.gw.budget
-        reads = CITED_READS * self.gw.read_cost()
+        reads = CITED_READS * self.gw.expected_read_cost()  # priced as reads would go now
         affordable = budget.can_afford(RESEARCH_COST + FIRST_SEARCHES * LITE + reads)
         research = asyncio.ensure_future(
             self._research(reserved=budget.reserve(RESEARCH_COST)) if affordable
@@ -179,9 +179,11 @@ class _Build:
                 await self._searches([self._aimed_query(name, f) for f in AIMED_AT],
                                      keep=self.gw.read_cost())
             await self._read_queue(blind=True)
-            await asyncio.gather(*self.resolving)
+            # Every origin is resolved before the build ends, including those of pages that
+            # began resolving while others did (R2); each fetch is still bound by R-04.
+            while pending := [t for t in self.resolving if not t.done()]:
+                await asyncio.gather(*pending)
         finally:
-            self._release_held()
             pending = [f for f in (research, *self.originals.values(), *self.reads,
                                    *self.resolving) if not f.done()]
             for future in pending:
@@ -190,11 +192,12 @@ class _Build:
 
     async def _domain_search(self) -> None:
         """The build's one successful search whose query is exactly the domain; through
-        Tavily (8 units) only when Nimble refused it, never for want of budget or time."""
+        Tavily (8 units) when Nimble refused it or never answered, never for want of budget
+        or time."""
         if await self._search(self.company.domain, retry_lost=True):
             return
         if (self.gw.tavily and self.settings.tavily_fallback
-                and self.refused.get(self.company.domain)):
+                and self.unanswered.get(self.company.domain)):
             await self._search(self.company.domain, provider="tavily", retry_lost=True)
 
     async def _search(self, query: str, provider: str = "nimble",
@@ -209,7 +212,7 @@ class _Build:
                 hits = await self.gw.search(query, provider=provider, reserved=reserved)
             except CallFailed as exc:
                 log.info("%s: %s", self.company.domain, exc)
-                self.refused[query] = exc.refused
+                self.unanswered[query] = exc.refused or exc.lost
                 if not exc.lost:
                     return False
                 continue  # no answer arrived (ruling A-07): it may be tried again
@@ -288,21 +291,13 @@ class _Build:
 
     async def _read_queue(self, blind: bool = False) -> None:
         """Read the URLs due now, as many as the budget allows, in order (earlier ones
-        reserve their units first). Before they reserve, one unit is held back for an
-        original a page may turn out to need (ruling H-03); it stays held until the build
-        has resolved every origin (``_release_held``)."""
-        if not self.held_for_originals and self.gw.budget.reserve(ORIGINALS_HELD):
-            self.held_for_originals = ORIGINALS_HELD
+        reserve their units first). Nothing is held back for originals: an original's fetch
+        takes units back from reads of this build that have not been sent (C-07)."""
         cost = self.gw.read_cost()
         room = self._room() - (0 if self.researched else CITED_READS * cost)
         urls = self._to_read(blind)[:max(0, room) // cost]
         self.blind_reads += sum(1 for u in urls if u not in self.cited and not self._signalled(u))
         await asyncio.gather(*(self._start_read(url) for url in urls))
-
-    def _release_held(self) -> None:
-        if self.held_for_originals:
-            self.gw.budget.settle(self.held_for_originals, charged=False)
-            self.held_for_originals = 0
 
     def _start_read(self, url: str) -> asyncio.Future[None]:
         """Read a page's browser text; at once, the read is known to be under way (``reading``),
@@ -317,7 +312,8 @@ class _Build:
         parsed = self.parsed[url]
         try:
             try:
-                text, provider = await self.gw.read_page(url)
+                text, provider = await self.gw.read_page(
+                    url, on_text=lambda served: self._book_original(url, served))
             except CallFailed as exc:
                 log.info("%s: %s", self.company.domain, exc)
                 self.read.discard(url)  # not read: a later step may try again
@@ -333,42 +329,72 @@ class _Build:
         finally:
             if not parsed.done():
                 parsed.set_result(None)  # its header is known (or it has none) from here on
+        if not supported:
+            self._unbook(url)  # no candidate: its origin does not matter
         if supported and needs_original(url, meta.lineage):
             # Resolved beside the build's later steps, which do not wait for it; the build
             # waits for every origin before it ends.
             self.resolving.append(asyncio.ensure_future(self._resolve_origin(url, meta.lineage)))
 
+    def _book_original(self, url: str, served: str) -> None:
+        """As a page's text arrives (nothing else has run since): if its header shows it is
+        a copy, book the unit its original's fetch will need at once, ahead of the reads of
+        this build not yet sent, the lowest-ranked giving theirs up (H-03, C-07)."""
+        lineage = header_meta(served).lineage
+        ticket = self.gw.ticket_of(url)
+        if (needs_original(url, lineage) and ticket is not None and url not in self.booked
+                and self.gw.budget.reserve_ahead(EXTRACT_COST["nimble"], ticket)):
+            self.booked.add(url)
+
+    def _unbook(self, url: str) -> None:
+        """A booked unit that no fetch used goes back."""
+        if url in self.booked:
+            self.booked.discard(url)
+            self.gw.budget.settle(EXTRACT_COST["nimble"], charged=False)
+
     async def _resolve_origin(self, url: str, lineage: Lineage) -> None:
         """A candidate page that is a copy: its origin is its original's (rule 2), obtained
-        right after the page's header is read (ruling H-03). Pages resolve theirs at the
-        same time; the links of one chain follow each other."""
-        origin = await origin_of(url, lineage, self.company.domain, self._original)
+        right after the page's header is read (ruling H-03), its fetches ranked with the
+        page's own read. Pages resolve theirs at the same time; the links of one chain
+        follow each other."""
+        ticket = self.gw.ticket_of(url)
+
+        def fetch(original: str) -> Awaitable[Lineage | None]:
+            booked = url in self.booked  # the first fetch uses the unit booked for it
+            self.booked.discard(url)
+            return self._original(original, ticket, booked)
+        try:
+            origin = await origin_of(url, lineage, self.company.domain, fetch)
+        finally:
+            self._unbook(url)  # its original was had another way
         self.evidence.set_origin(url, origin)
         self._publish()
 
-    async def _original(self, url: str) -> Lineage | None:
+    async def _original(self, url: str, ticket: int | None, booked: bool = False
+                        ) -> Lineage | None:
         """The lineage of the page at ``url``, obtained once per build: from this build's
-        read of it (waiting for one under way, or reading now a page the build is due to
-        read anyway), else from one header-only fetch shared by every page that needs it.
-        None when there is no page there, or no provider could serve it (its host then
-        stands for its origin; logged)."""
-        if url not in self.read and self._due(url) and not self.gw.out_of_time():
-            self._start_read(url)  # due anyway: read it now, as evidence
-        if url in self.parsed:
-            await asyncio.shield(self.parsed[url])
+        browser read of it when one has started (waited for until its header is known),
+        else from one header-only fetch shared by every page that needs it. None when there
+        is no page there, or no provider could serve it (its host then stands for its
+        origin; logged). ``booked``: a unit is booked for this fetch."""
+        if url in self.parsed or url in self.originals:
+            if booked:  # not fetched by this page: the unit goes back
+                self.gw.budget.settle(EXTRACT_COST["nimble"], charged=False)
+            if url in self.parsed:
+                await asyncio.shield(self.parsed[url])
         meta = self.evidence.meta(url)
         if meta is not None:
             return meta.lineage
         if url not in self.originals:
-            held = self.held_for_originals > 0
-            if held:
-                self.held_for_originals -= 1  # the unit this round kept for an original
-            self.originals[url] = asyncio.ensure_future(self._fetch_original(url, held))
+            self.read.add(url)  # obtained once: no later round reads it again (S2)
+            self.originals[url] = asyncio.ensure_future(
+                self._fetch_original(url, ticket, booked))
         return await asyncio.shield(self.originals[url])
 
-    async def _fetch_original(self, url: str, held: bool) -> Lineage | None:
+    async def _fetch_original(self, url: str, ticket: int | None, booked: bool
+                              ) -> Lineage | None:
         try:
-            text = await self.gw.original_text(url, reserved=held)
+            text = await self.gw.original_text(url, ticket, reserved=booked)
         except CallFailed as exc:
             log.warning("%s: original %s not obtained (%s); its host stands for its origin",
                         self.company.domain, url, exc)
@@ -380,10 +406,6 @@ class _Build:
         """A page read before the last step: cited, from an earlier build, or with a
         snippet that shows field evidence."""
         return url in self.cited or url in self.previous or self._promise(url) > 0
-
-    def _due(self, url: str) -> bool:
-        """A page this build found and is due to read anyway (see ``_is_due``)."""
-        return (url in self.hits or url in self.cited) and self._is_due(url)
 
     def _empty_before(self, url: str) -> bool:
         """An earlier build read this page and it gave no candidate (nor does its snippet

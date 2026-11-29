@@ -27,6 +27,13 @@ class Lineage(NamedTuple):
     first_published_by: str | None
 
 
+def is_origin(value: object) -> bool:
+    """Whether ``value`` is an origin this service can produce: a non-empty, lower-case
+    host name (normalised as a domain where it is one). The one check both for what the
+    engine records and for what an import or the journal accepts (R1)."""
+    return isinstance(value, str) and 0 < len(value) <= 2048 and value == value.lower()
+
+
 def url_host(url: str) -> str | None:
     """The host of ``url``, normalised as a domain (port and userinfo are not part of it);
     a host that is not a valid domain (an underscore, say) stays as written, lower-cased,

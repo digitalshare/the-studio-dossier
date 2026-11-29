@@ -162,56 +162,168 @@ def test_a_host_that_is_not_a_domain_still_gives_an_origin():
     assert valid_canonical("https://my_site.test/a") is None  # still invalid as a Canonical
 
 
-def read_round(units, kernel, monkeypatch):
-    """F1 probe: one read round of 3 candidate pages, the first a copy of a page no search
-    returned, on a budget of ``units``."""
+def read_round(pages, units, monkeypatch, kernel=True, sessions=1, slow=0.05, round_of=None,
+               pool=None, domain=ACME):
+    """One read round of a build (``round_of`` of the pages, in priority order; all the
+    searchable ones by default) on a budget of ``units``, kernel with ``sessions`` sessions
+    or render; every origin resolved as the build does before it ends. Returns
+    (url -> origin, budget, router)."""
+    return asyncio.run(_round(pages, units, monkeypatch, kernel, sessions, slow, round_of,
+                              pool, domain))
+
+
+async def _round(pages, units, monkeypatch, kernel=True, sessions=1, slow=0.05, round_of=None,
+                 pool=None, domain=ACME, router=None):
     import time
 
+    import dossier.research.kernel as kernel_module
     from dossier.research import BuildJob
     from dossier.research.engine import Settings, _Build
     from dossier.research.gateway import Budget, Gateway, Hit
+    from dossier.research.kernel import KernelPool
 
-    original = "https://hidden.test/story"
-    pages = [page("https://copy.test/a", "Kind: news\nCanonical: " + original,
-                  "Dana Ruiz is the CEO of Acme Robotics."),
-             page("https://b.test/b", "Kind: news", "Acme Robotics was founded in 2014."),
-             page("https://c.test/c", "Kind: news", "Acme Robotics employs 120 people."),
-             page(original, "Kind: news\nRegistrant: wire.test", "x", searchable=False)]
+    if router is None:
+        if kernel:
+            from test_kernel import KernelRouter
+            router = KernelRouter(pages, slow=slow)
+        else:
+            router = FakeRouter(pages)
     if kernel:
-        from test_kernel import KernelRouter
-        router = KernelRouter(pages)
-        monkeypatch.setenv("KERNEL_BASE_URL", "http://kernel.test")
-    else:
-        router = FakeRouter(pages)
-
-    async def body():
-        from dossier.research.kernel import KernelPool
-        job = BuildJob(domain=ACME, previous={}, record_spend=lambda u: None)
-        gw = Gateway(router, job, time.monotonic() + 300, 30.0, False, False,
-                     asyncio.Semaphore(8), kernel=KernelPool(router) if kernel else None)
-        gw.budget = Budget(job, units)
-        build = _Build(gw, job, Settings())
-        build.researched = True
-        for p in pages[:3]:
+        monkeypatch.setattr(kernel_module, "MAX_SESSIONS", sessions)
+    job = BuildJob(domain=domain, previous={}, record_spend=lambda u: None, pool=pool)
+    if pool is not None:
+        pool.join(domain)
+    gw = Gateway(router, job, time.monotonic() + 300, 30.0, False, False,
+                 asyncio.Semaphore(8), kernel=KernelPool(router) if kernel else None)
+    gw.budget = Budget(job, units)
+    build = _Build(gw, job, Settings())
+    build.researched = True
+    for p in pages:
+        if p["searchable"]:
             build.hits[p["url"]] = Hit(p["url"], "", p["text"].split("\n\n")[1], "nimble")
             build.ranking.setdefault("q", []).append(p["url"])
-        await build._read_queue()
-        await asyncio.gather(*build.resolving)  # as the build does before it ends
-        build._release_held()
-        return build.evidence.candidates(), gw.budget
-    found, budget = asyncio.run(body())
-    return {c.url: c.origin for cs in found.values() for c in cs}, budget, router
+    if round_of is not None:
+        build.read.update(u for u in build.ranking["q"][round_of:])  # later rounds' pages
+    await build._read_queue()
+    while pending := [t for t in build.resolving if not t.done()]:
+        await asyncio.gather(*pending)
+    origins = {c.url: c.origin for cs in build.evidence.candidates().values() for c in cs}
+    return origins, gw.budget, router
 
 
-@pytest.mark.parametrize("kernel,units", [(False, 9), (True, 9), (True, 3)],
-                         ids=["render-9", "kernel-9", "kernel-3-binding"])
-def test_a_round_keeps_a_unit_for_an_original(kernel, units, monkeypatch):
-    """F1 (H-03): the reads of a round that uses the whole budget leave a unit for the
-    original one of them needs."""
-    origins, budget, router = read_round(units, kernel, monkeypatch)
-    assert origins["https://copy.test/a"] == "wire.test"  # not its host, hidden.test
-    assert ("extract", "https://hidden.test/story") in router.calls
-    assert budget.spent <= units and budget.reserved == 0
+def copy_of(url, original, prose="Dana Ruiz is the CEO of Acme Robotics."):
+    return page(url, "Kind: news\nCanonical: " + original, prose)
+
+
+def plain(url, prose="Acme Robotics was founded in 2014."):
+    return page(url, "Kind: news", prose)
+
+
+def hidden(url, registrant=None, canonical=None):
+    header = "Kind: news" + (f"\nRegistrant: {registrant}" if registrant else "") + (
+        f"\nCanonical: {canonical}" if canonical else "")
+    return page(url, header, "x", searchable=False)
+
+
+def loaded(router, url):
+    return ("load", url) in router.calls or ("render", url) in router.calls
+
+
+def test_r3_two_copies_take_their_units_back_from_the_lowest_queued_reads(monkeypatch):
+    """R3 / C-07 (1): kernel, 4 units, one session: each copy's original takes the unit of
+    the lowest-ranked read still queued (never sent); the evicted reads never load (2)."""
+    pages = [copy_of("https://c1.test/a", "https://h1.test/x"),
+             copy_of("https://c2.test/b", "https://h2.test/y"),
+             plain("https://p3.test/c"), plain("https://p4.test/d"),
+             hidden("https://h1.test/x", "agency.test"), hidden("https://h2.test/y", "wire.test")]
+    origins, budget, router = read_round(pages, 4, monkeypatch)
+    assert origins == {"https://c1.test/a": "agency.test", "https://c2.test/b": "wire.test"}
+    assert not loaded(router, "https://p3.test/c") and not loaded(router, "https://p4.test/d")
+    assert budget.spent <= 4 and budget.reserved == 0
+
+
+def test_r3_a_hidden_chain_of_two_gets_both_originals(monkeypatch):
+    pages = [copy_of("https://c1.test/a", "https://h1.test/x"),
+             plain("https://p2.test/b"), plain("https://p3.test/c"), plain("https://p4.test/d"),
+             hidden("https://h1.test/x", canonical="https://h2.test/y"),
+             hidden("https://h2.test/y", "wire.test")]
+    origins, budget, router = read_round(pages, 4, monkeypatch)
+    assert origins["https://c1.test/a"] == "wire.test"
+    assert [u for k, u in router.calls if k == "extract"] == ["https://h1.test/x",
+                                                               "https://h2.test/y"]
+    assert budget.spent <= 4 and budget.reserved == 0
+
+
+def test_c07_a_fetch_takes_only_from_reads_ranked_below_its_page(monkeypatch):
+    """C-07 (1): the copy is ranked last; the reads above it keep their units, and with
+    nothing below it the original cannot be had: its host stands in (H-03)."""
+    pages = [plain("https://p1.test/a"), plain("https://p2.test/b"),
+             copy_of("https://c3.test/c", "https://h.test/x"), hidden("https://h.test/x", "wire.test")]
+    origins, budget, router = read_round(pages, 3, monkeypatch)
+    assert loaded(router, "https://p1.test/a") and loaded(router, "https://p2.test/b")
+    assert origins["https://c3.test/c"] == "h.test"
+    assert budget.spent <= 3 and budget.reserved == 0
+
+
+@pytest.mark.parametrize("kernel,units,reads", [(False, 9, 3), (False, 12, 4), (True, 3, 3)],
+                         ids=["render-9", "render-12", "kernel-3"])
+def test_r4_nothing_is_held_back_from_plain_pages(kernel, units, reads, monkeypatch):
+    pages = [plain(f"https://p{i}.test/a") for i in range(6)]
+    _, budget, router = read_round(pages, units, monkeypatch, kernel=kernel, sessions=4)
+    assert sum(loaded(router, p["url"]) for p in pages) == reads
+    assert budget.spent == units
+
+
+def test_r5_an_original_outside_the_round_is_fetched_for_its_header_only(monkeypatch):
+    """R5: the copy's original is a page the searches found, ranked 5th, not in this round:
+    one 1-unit header fetch, no render out of turn."""
+    original = "https://wire.test/story"
+    pages = [copy_of("https://c1.test/a", original), plain("https://p2.test/b"),
+             plain("https://p3.test/c"), plain("https://p4.test/d"),
+             page(original, "Kind: news\nRegistrant: wire-group.test",
+                  "Acme Robotics was founded in 2014.")]
+    origins, budget, router = read_round(pages, 7, monkeypatch, kernel=False, round_of=2)
+    assert ("extract", original) in router.calls and ("render", original) not in router.calls
+    assert origins["https://c1.test/a"] == "wire-group.test" and budget.spent == 7
+
+
+def test_c07_in_a_batch_each_build_takes_back_only_its_own_units(monkeypatch):
+    """C-07 in both ledgers: two builds share a tight batch budget; each copy's original
+    takes a unit back from its own build's queued reads, released in the build budget and
+    the pool together, and the pool's use matches what was spent."""
+    from dossier.research.pool import BudgetPool
+
+    pool = BudgetPool(8, 2)
+
+    def corpus(name, company):
+        says = f"{company} was founded in 2014."
+        return [copy_of(f"https://{name}-c.test/a", f"https://{name}-h.test/x",
+                        f"Dana Ruiz is the CEO of {company}."),
+                plain(f"https://{name}-p2.test/b", says), plain(f"https://{name}-p3.test/c", says),
+                plain(f"https://{name}-p4.test/d", says),
+                hidden(f"https://{name}-h.test/x", f"{name}-wire.test")]
+
+    async def both():
+        return await asyncio.gather(
+            _round(corpus("a", "Alpha One"), 4, monkeypatch, pool=pool, domain="alpha-one.test"),
+            _round(corpus("b", "Beta Two"), 4, monkeypatch, pool=pool, domain="beta-two.test"))
+    (oa, ba, ra), (ob, bb, rb) = asyncio.run(both())
+    assert oa["https://a-c.test/a"] == "a-wire.test" and ob["https://b-c.test/a"] == "b-wire.test"
+    assert not any(loaded(ra, u) for u in ("https://b-p2.test/b",))  # nothing across builds
+    assert ba.spent + bb.spent <= 8 and ba.reserved == bb.reserved == 0
+    assert pool._used == {"alpha-one.test": ba.spent, "beta-two.test": bb.spent}
+
+
+def test_r2_a_build_waits_for_origins_that_start_while_it_waits():
+    """R2: a copy whose original is another copy read in the same round, itself with a
+    hidden chain: every origin is resolved when the build ends."""
+    pages = [copy_of("https://a.test/1", "https://b.test/2"),
+             copy_of("https://b.test/2", "https://c.test/3", "Acme Robotics was founded in 2014."),
+             hidden("https://c.test/3", canonical="https://d.test/4"),
+             hidden("https://d.test/4", "deep.test")]
+    result, _ = run_engine(FakeRouter(pages))
+    origins = {c.url: c.origin for cs in result.fields.values() for c in cs}
+    assert origins == {"https://a.test/1": "deep.test", "https://b.test/2": "deep.test"}
 
 
 def test_an_original_the_build_reads_anyway_is_not_fetched_again():

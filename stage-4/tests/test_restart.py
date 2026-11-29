@@ -188,3 +188,37 @@ def test_the_gateway_saves_units_before_a_call_and_settles_them_with_its_answer(
     sends = [d for d, save in events if d > 0]
     assert sends and all(save for d, save in events if d > 0)  # on disk before each call
     assert sum(d for d, _ in events) == 0                    # every call settled
+
+
+ODD = ["https://my_blog.example.test/post", "https://My_Site.TEST:8443/a", "https://1.2.3.4/x",
+       "https://xn--bcher-kva.test/b", "https://münchen.test/c", "https://[::1]/d",
+       "https://user:pw@Sub_Domain.example.test/e"]
+
+
+def test_origins_from_odd_hosts_survive_export_import_and_restart(data_dir):
+    """R1: every origin the engine can produce passes the import and journal check."""
+    from dossier.research.lineage import is_origin, url_host
+
+    async def body():
+        a = Service()
+        await a.http.post("/_test/reset", json=FIXTURE)
+        token = (await a.http.post("/auth/login", json={
+            "email": "ada@example.com", "password": "correct horse"})).json()["token"]
+        h = {"Authorization": f"Bearer {token}"}
+        found = tuple(Candidate("Dana Ruiz", url, "Dana Ruiz is the CEO of Acme Robotics.",
+                                "nimble", "news", None, None, None, url_host(url))
+                      for url in ODD)
+        assert all(is_origin(c.origin) for c in found)
+        a.engine.results[ACME] = ResearchResult(True, {"ceo": found},
+                                                {c.url: (None, "nimble") for c in found})
+        await a.http.post("/dossiers", json={"domain": ACME}, headers={**h, "Idempotency-Key": "k"})
+        await a.settle()
+        before = (await a.http.get(f"/dossiers/{ACME}", headers=h)).json()
+        exported = (await a.http.get("/_test/export")).json()
+        assert (await a.http.post("/_test/import", json=exported)).status_code == 204
+        assert (await a.http.get(f"/dossiers/{ACME}", headers=h)).json() == before
+        b = Service()  # restarted: the journal loads through the same check
+        assert (await b.http.get(f"/dossiers/{ACME}", headers=h)).json() == before
+        origins = sorted(c["origin"] for c in before["fields"]["ceo"]["candidates"])
+        assert "my_blog.example.test" in origins and "my_site.test" in origins
+    asyncio.run(body())

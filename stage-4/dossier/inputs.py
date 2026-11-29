@@ -25,11 +25,22 @@ def _reject_constant(name: str) -> Any:
     raise ValueError(f"{name} is not valid JSON")
 
 
+def _integer(text: str) -> int:
+    """A JSON integer literal. Past 18 digits its exact value matters to no rule here (every
+    range is far smaller), and Python will not convert very long digit strings: it is
+    clamped, keeping its sign, so it is still an integer, just out of range (422)."""
+    digits = text.lstrip("-")
+    if len(digits) <= 18:
+        return int(text)
+    return -10**18 if text.startswith("-") else 10**18
+
+
 async def json_object(request: Request) -> dict[str, Any]:
     """The request body as a JSON object."""
     raw = await request.body()
     try:
-        body = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
+        body = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant,
+                          parse_int=_integer)
     except (UnicodeDecodeError, ValueError, RecursionError):
         raise malformed() from None
     if not isinstance(body, dict):

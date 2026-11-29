@@ -242,14 +242,19 @@ so it answers the same after an export/import.
 - Origin, first rule that applies: First-Published-By; the original's origin when the
   Canonical URL is not the page's own (at most 3 Canonical URLs followed in a row, a fourth
   or an unserved one gives that URL's host); the company's domain for a lookalike; the
-  registrant. A build resolves a page's origin right after reading it when it holds
-  candidates; pages of a round resolve theirs at the same time. Each read round keeps one
-  unit free for an original until it ends (H-03). An original is obtained once per build:
-  from this build's read of it (waiting for one under way, or reading now a page the build
-  is due to read anyway, as evidence), else by one plain Nimble extract (1 unit, the kept
-  unit first; Tavily's, 2 units, only when Nimble refuses throughout), shared by every page
-  that needs it; a page fetched only for its origin is not evidence (H-04). If no provider
-  can serve it in budget and time, its host stands in (logged).
+  registrant. Nothing is held back for originals. As a page's text arrives, before anything
+  else runs, a Canonical line that needs an original books that fetch's unit ahead of the
+  build's reads not yet sent, taking units back from the lowest-ranked ones queued below
+  the page (ruling C-07; a unit no fetch uses goes back). Once the page shows candidates,
+  its origin is resolved beside the build's later steps (pages at the same time, a chain in
+  order; each further link books ahead the same way), and the build waits for every origin
+  before it ends. An original is obtained once per build: from this build's browser read of
+  it when one has started in the round, else by one plain Nimble extract (1 unit; Tavily's,
+  2 units, only when Nimble refused or lost it), shared by every page that needs it; the URL
+  then counts as obtained, so no later round reads it again. A page fetched only for its
+  origin is not evidence (H-04). If no provider can serve it in budget and time, its host
+  stands in (logged). Origins are checked on import and when the journal loads by the same
+  rule that produces them (`lineage.is_origin`), so any host the engine meets survives.
 - Each candidate shows `origin`; each field `origins` (the distinct origins behind the
   selected value: its candidates, or every member's for executives and investors),
   `corroborated` (two or more, for every member) and `corroborated_since`, computed from
@@ -285,7 +290,9 @@ so it answers the same after an export/import.
   Each build is first granted an even share (at most 80); a build that needs more takes
   what no build was granted; a build that ends gives back what it did not use (H-10). A
   build buys research only when its first searches and then six reads of the cited pages
-  at the real price still fit (H-09); its aimed searches keep six reads' worth free. A build
+  still fit, the reads priced as a read would go at that moment: kernel's unit when a
+  session is free or the queue would serve it in time, else a render's 3 (H-09); its aimed
+  searches keep six reads' worth free. A build
   left with nothing it can call obtains nothing and ends `failed`.
 - `GET /batches/{id}`: the owner's only (else 404). `state` is `running` while a build the
   batch started runs, then `done` (H-11; a batch that started none is `done` at once);
@@ -294,8 +301,9 @@ so it answers the same after an export/import.
 - Provider failure: a refused call (429, 5xx) costs nothing and is tried again after more
   than a second; a read that kernel fails is rendered; a research run that fails leaves
   the build to its searches and reads; a build whose every call fails ends `failed`. The
-  domain search goes to Tavily (8 units) only when Nimble refused it, never for want of
-  budget or time.
+  domain search goes to Tavily (8 units) when Nimble refused it or never answered it,
+  never for want of budget or time. A JSON integer too long to convert is read as a huge
+  integer of its sign, so an out-of-range `budget_units` of any length is 422.
 
 ## Research
 
@@ -335,9 +343,16 @@ a ticket in reading order. A kernel read reserves its unit and claims the 2 furt
 its fallback render would need; a render waiting for units is a request for all 3. A
 render may reserve only what the claims and requests of earlier tickets leave, and a
 kernel read only what their requests leave; a request waits while earlier tickets are open
-or later reads still hold units that may come free. So a timed-out read's render keeps its
-turn: no lower-priority page is rendered with the units it needs. Once kernel serves a
-page, its unit is charged and its claim ends. When the last session ends during the 1.1 s
+or later reads still hold units that may come free. A kernel read that holds its unit but
+has not been sent (queued for a session) gives it up to an earlier ticket's need, the
+lowest-ranked such read first (ruling C-07): a render after a kernel failure, timeout or
+rejected text, or an original's fetch for that page. The unit leaves the build budget and
+the batch pool together, and the read leaves the queue unread; nothing is sent without a
+reserved unit. So a failed read's render keeps its turn: no lower-priority page is read
+with the units it needs, unless those units were already charged or sent (C-07 (b)). A
+session that fails within 0.25 s of a load was stale: the read tries a fresh one; one that
+dies later in the load sends the page to a render at once. Once kernel serves a page, its
+unit is charged and its claim ends. When the last session ends during the 1.1 s
 pause after a 429, the reads waiting for one are woken when the pause ends. A read
 is charged once a page was served (even if reading its text then fails). A page kernel
 answers with 404 or 410 is no page: no text, no version, no charge. Every exit of a read,
@@ -372,7 +387,9 @@ How support, cost and time are decided:
   before it starts, in-flight calls included, and recorded once known. SDK retries are off,
   so every attempt is priced: a 429/5xx refusal costs 0 and is retried after 1.1 s (up to
   4 attempts, the units staying reserved meanwhile; a 429 never takes a method down,
-  ruling B-09); a timeout or lost connection
+  ruling B-09; in the fast regime a repeat starts only if its wait and a typical answer
+  still end before the 8.8 s cut-off, so a build whose every call fails ends well inside
+  10 s); a timeout or lost connection
   costs its table price; an extract with no page is charged but is not a success (A-08). A
   research run is started once, charged 25 when accepted and never restarted.
 - **Throughput**: one Nimble SDK client is shared by every build, on its aiohttp transport

@@ -26,6 +26,7 @@ from dossier.research.kernel import (KERNEL_COST, LOAD_TIMEOUT, MAX_SESSIONS, Ke
 from dossier.research.pages import looks_like_page_text
 
 _MISSING = object()  # a kernel load answered with an error status: no such page
+_EVICTED = object()  # a queued kernel read gave its unit up to an earlier need (C-07)
 
 log = logging.getLogger("dossier.research")
 
@@ -47,6 +48,7 @@ MIN_CALL_SECONDS = 30.0    # no call starts with less than this left (ruling A-0
 RESEARCH_SECONDS = 240.0   # how long a research run is waited for (live runs take minutes)
 FAST_ANSWER = 1.0          # ruling R-04: while every answer arrives within this, the build
 FAST_CUTOFF = 8.8          # starts no call or attempt after this many seconds
+STALE_FAILURE_SECONDS = 0.25  # a session failing sooner than this was stale: try a fresh one
 LIVE_QUEUE_WAIT = 10.0     # seconds a read may wait for a kernel session against live providers
 RENDER_FALLBACK = 1.0      # seconds, beyond this build's typical answer time, that a read
                            # giving up on kernel keeps for its render and the page's reading
@@ -88,7 +90,13 @@ class Budget:
     and requests of earlier tickets leave, and a kernel read only what their requests
     leave, so a lower-priority page never takes the budget a higher-priority page's render
     needs. A request waits while earlier tickets are open or later reads still hold units
-    that may come free. Calls that are not page reads ignore all this."""
+    that may come free. Calls that are not page reads ignore all this.
+
+    Take-back (ruling C-07): a kernel read that holds its unit but has not been sent (it is
+    queued for a session) gives the unit up to an earlier ticket's need, the lowest-ranked
+    such read first: a render after a kernel failure, or the fetch of an original for that
+    ticket's page. The unit leaves this budget and the batch's together, and the read
+    leaves the queue without loading; nothing is sent without a reserved unit."""
 
     def __init__(self, job: BuildJob, units: int = BUDGET_UNITS) -> None:
         self._job = job
@@ -100,23 +108,59 @@ class Budget:
         self._claims: dict[int, int] = {}    # read ticket -> units its render may still need
         self._requests: dict[int, int] = {}  # read ticket -> units its waiting render needs
         self._held: dict[int, int] = {}      # read ticket -> units it has reserved
+        self._queued: dict[int, asyncio.Event] = {}  # unsent kernel reads -> set to evict
         self._changed: asyncio.Event | None = None
 
     def reserve(self, cost: int, ticket: int | None = None, render: bool = False) -> bool:
         """Reserve ``cost``; for a page read's ``ticket``, only within what earlier tickets
         leave (their requests, and for a render also their claims). A kernel read's unit
         is held under its ticket until settled with it."""
-        ahead = 0 if ticket is None else self._ahead(ticket, render)
-        if self.spent + self.reserved + cost + ahead > self._units:
+        if not self._fits(cost, ticket, render):
             return False
         if self._pool is not None:
-            if not self._pool.can_afford(self._job.domain, cost + ahead):
-                return False
             self._pool.reserve(self._job.domain, cost)
         self.reserved += cost
         if ticket is not None and not render:
             self._held[ticket] = self._held.get(ticket, 0) + cost
         return True
+
+    def _fits(self, cost: int, ticket: int | None, render: bool) -> bool:
+        ahead = 0 if ticket is None else self._ahead(ticket, render)
+        if self.spent + self.reserved + cost + ahead > self._units:
+            return False
+        return self._pool is None or self._pool.can_afford(self._job.domain, cost + ahead)
+
+    def queue(self, ticket: int) -> asyncio.Event:
+        """A kernel read holding its unit waits for a session: it may be asked to give the
+        unit up (the event is set) until it is sent."""
+        evicted = asyncio.Event()
+        self._queued[ticket] = evicted
+        return evicted
+
+    def unqueue(self, ticket: int) -> None:
+        self._queued.pop(ticket, None)
+
+    def take_back(self, ticket: int, fits: Callable[[], bool]) -> None:
+        """Free units for ``ticket``'s need from unsent reads ranked below it, the lowest
+        first, until ``fits()``: each gives its unit back (in both ledgers) and its claim
+        up, and is told to leave the queue."""
+        for later in sorted((t for t in self._queued if t > ticket), reverse=True):
+            if fits():
+                return
+            evicted = self._queued.pop(later)
+            units = self._held.get(later, 0)
+            if units:
+                self.settle(units, charged=False, ticket=later)
+            self.unclaim(later)
+            evicted.set()
+
+    def reserve_ahead(self, cost: int, ticket: int) -> bool:
+        """Reserve ``cost`` for a need of ``ticket``'s page that goes ahead of unsent reads
+        (an original's fetch), taking units back from those ranked below it if need be."""
+        if self.reserve(cost):
+            return True
+        self.take_back(ticket, lambda: self._fits(cost, None, False))
+        return self.reserve(cost)
 
     def settle(self, cost: int, charged: bool, ticket: int | None = None) -> None:
         self.reserved -= cost
@@ -178,6 +222,9 @@ class Budget:
             while True:
                 if self.reserve(cost, ticket, render=True):
                     return True
+                self.take_back(ticket, lambda: self._fits(cost, ticket, True))
+                if self.reserve(cost, ticket, render=True):
+                    return True
                 if stop() or not (self._ahead(ticket, True) or any(
                         units for t, units in self._held.items() if t > ticket)):
                     return False
@@ -224,6 +271,7 @@ class Gateway:
         self._fast = not live
         self._live = live
         self._tickets = 0  # page reads started, in order
+        self._ticket_by_url: dict[str, int] = {}
         self._refused: dict[tuple[str, str], int] = {}  # method -> calls refused throughout
         self._answered: set[tuple[str, str]] = set()     # methods with an answered call
         self._answer_times: list[float] = []             # seconds each answer took
@@ -263,6 +311,15 @@ class Gateway:
         if self.remaining() < MIN_CALL_SECONDS:
             return True
         return self._fast and self.elapsed() > FAST_CUTOFF
+
+    def _retry_ends_in_time(self, last_status: int | None) -> bool:
+        """In the fast regime (R-04), a refused call is repeated only when the wait before
+        it (none on the clock after a 429, B-09) and a typical answer still end before the
+        cut-off; a repeat that could only end past it would just hold the build there."""
+        if not self._fast:
+            return True
+        wait = 0.0 if last_status == 429 else RETRY_WAIT_SECONDS
+        return self.elapsed() + wait + self.median_answer() <= FAST_CUTOFF
 
     def median_answer(self) -> float:
         """The median time this build's provider calls took to answer (0 before any)."""
@@ -316,6 +373,8 @@ class Gateway:
             last_status: int | None = None
             for attempt in range(1 + retries):
                 if attempt:
+                    if not self._retry_ends_in_time(last_status):
+                        break  # a repeat could not end before the cut-off: refused, as is
                     if last_status == 429:
                         await self._rate_limit_wait()
                     else:
@@ -396,19 +455,26 @@ class Gateway:
         """Units one page's browser text is expected to cost now."""
         return KERNEL_COST if self._kernel is not None and self._kernel.usable() else RENDER_COST
 
-    async def read_page(self, url: str) -> tuple[str | None, str]:
+    async def read_page(self, url: str,
+                        on_text: Callable[[str], None] | None = None) -> tuple[str | None, str]:
         """A page's browser text and the provider that served it. A kernel session is
         preferred whenever one can serve the page in time (ruling R3-1); otherwise, or when
         the session fails or its text does not look like a page's, a Nimble render. None
         when the page does not exist (an error status from kernel: no text, no version, no
-        charge). Raises CallFailed when no reader answered."""
+        charge). Raises CallFailed when no reader answered. ``on_text`` sees the text as it
+        arrives, before anything else can run (so a need it reveals is booked first)."""
         self._tickets += 1
         ticket = self._tickets  # read order: earlier reads are the higher-priority pages
+        self._ticket_by_url.setdefault(url, ticket)
         try:
             text, held = await self._kernel_read(url, ticket)
+            if text is _EVICTED:
+                raise CallFailed(f"read {url}: gave its units to a higher-ranked page")
             if text is _MISSING:
                 return None, "kernel"
             if text is not None:
+                if on_text is not None:
+                    on_text(text)
                 return text, "kernel"
             # A render, in the page's turn (N1): the kernel unit and claim give way to a
             # request for the render's whole cost, which no lower-priority read can pass.
@@ -418,7 +484,10 @@ class Gateway:
             self.budget.unclaim(ticket)
             if not await self.budget.reserve_render(RENDER_COST, ticket, self.out_of_time):
                 raise CallFailed(f"render {url}: no budget left")
-            return await self.extract(url, render=True, reserved=True), "nimble"
+            text = await self.extract(url, render=True, reserved=True)
+            if text and on_text is not None:
+                on_text(text)
+            return text, "nimble"
         finally:
             self.budget.unclaim(ticket)
 
@@ -440,14 +509,17 @@ class Gateway:
         if not self.budget.reserve(KERNEL_COST, ticket):
             return None, 0
         self.budget.claim(ticket, RENDER_COST - KERNEL_COST)
+        evicted = self.budget.queue(ticket)  # unsent: may give its unit up (C-07)
         load = {"charged": False}
-        keep = False
+        keep = gone = False
         try:
-            value = await self._kernel_attempts(pool, url, load, ticket)
-            keep = value is None and not load["charged"]
+            value = await self._kernel_attempts(pool, url, load, ticket, evicted)
+            gone = value is _EVICTED  # its unit was taken back already
+            keep = value is None and not load["charged"]  # kept for the render
             return value, KERNEL_COST if keep else 0
         finally:
-            if not load["charged"] and not keep:
+            self.budget.unqueue(ticket)
+            if not (load["charged"] or keep or gone):
                 self.budget.settle(KERNEL_COST, charged=False, ticket=ticket)
 
     def _kernel_load_time(self) -> float:
@@ -472,21 +544,47 @@ class Gateway:
         left = min(FAST_CUTOFF - self.elapsed(), last_call)
         return left - RENDER_FALLBACK - self.median_answer() - self._kernel_load_time()
 
+    async def _acquire_unless_evicted(self, pool: KernelPool, evicted: asyncio.Event) -> Any:
+        """A session, or ``_EVICTED`` when the read gave its unit up while it waited (any
+        session handed over meanwhile goes back). Raises KernelUnavailable."""
+        acquiring = asyncio.ensure_future(pool.acquire(max(0.0, self._queue_wait_limit())))
+        giving_up = asyncio.ensure_future(evicted.wait())
+        try:
+            await asyncio.wait({acquiring, giving_up}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            giving_up.cancel()
+            if not acquiring.done():
+                acquiring.cancel()
+                await asyncio.gather(acquiring, return_exceptions=True)
+        handle = acquiring.result() if not acquiring.cancelled() else None
+        if evicted.is_set():
+            if handle is not None:
+                pool.give_back(handle, healthy=True)
+            return _EVICTED
+        return handle
+
     async def _kernel_attempts(self, pool: KernelPool, url: str, load: dict[str, bool],
-                               ticket: int) -> Any:
-        """Text, ``_MISSING`` or None; ``load["charged"]`` once a served load is charged."""
+                               ticket: int, evicted: asyncio.Event) -> Any:
+        """Text, ``_MISSING``, ``_EVICTED`` or None; ``load["charged"]`` once a served load
+        is charged."""
         for _ in range(MAX_SESSIONS + 1):  # past every stale session to a fresh one
             try:
-                handle = await pool.acquire(max(0.0, self._queue_wait_limit()))
+                handle = await self._acquire_unless_evicted(pool, evicted)
             except KernelUnavailable as exc:
                 log.info("%s: %s", url, exc)
                 return None
+            if handle is _EVICTED:
+                return _EVICTED
             healthy, started = False, time.monotonic()
             try:
                 if self.out_of_time():
                     healthy = True  # this build's limit, not the session's
                     return None
                 async with self._slots:
+                    if evicted.is_set():  # gave its unit up while waiting for a slot
+                        healthy = True
+                        return _EVICTED
+                    self.budget.unqueue(ticket)  # sent from here: its unit stays (C-07)
                     self.budget.sent(KERNEL_COST)  # on disk before the load goes (H-13)
                     try:
                         status = await asyncio.wait_for(pool.goto(handle, url),
@@ -518,6 +616,10 @@ class Gateway:
                 log.info("kernel session failed on %s: %s", url, exc)
                 if load["charged"]:
                     return None  # served but unread: render it
+                if time.monotonic() - started > STALE_FAILURE_SECONDS:
+                    # It died during the load, not at once as a stale session does: render
+                    # now, in the page's turn, rather than queue again behind later pages.
+                    return None
             finally:
                 pool.give_back(handle, healthy=healthy, took=time.monotonic() - started)
         return None
@@ -543,29 +645,50 @@ class Gateway:
             return document.content or ""
         return None
 
-    async def original_text(self, url: str, reserved: bool = False) -> str | None:
+    async def original_text(self, url: str, ticket: int | None,
+                            reserved: bool = False) -> str | None:
         """The served text of a page fetched only for its header (an original, stage 4;
-        ruling H-03): the cheapest read, a plain Nimble extract (1 unit, already reserved
-        when ``reserved``); when Nimble refuses throughout, Tavily's extract (2 units).
-        None when a provider answered that there is no page; raises CallFailed when none
-        could answer."""
+        ruling H-03): the cheapest read, a plain Nimble extract (1 unit); when Nimble
+        refuses throughout, Tavily's extract (2 units). Its units go ahead of the unsent
+        reads ranked below ``ticket`` (the read of the page that needs it), which give
+        theirs up if need be (C-07). None when a provider answered that there is no page;
+        raises CallFailed when none could answer. With ``reserved`` its unit is booked already."""
+        cost = EXTRACT_COST["nimble"]
+        reserved = reserved or (ticket is not None and self.budget.reserve_ahead(cost, ticket))
         try:
             return await self.extract(url, reserved=reserved)
-        except CallFailed:
-            if not self.tavily:
+        except CallFailed as exc:
+            if not self.tavily or not (exc.refused or exc.lost):
                 raise
+        cost = EXTRACT_COST["tavily"]
+        reserved = ticket is not None and self.budget.reserve_ahead(cost, ticket)
 
         def call() -> Awaitable[Any]:
             return self._router.extract(url, provider="tavily", format="markdown",
                                         data_apis=False)
 
-        response = await self._attempt(EXTRACT_COST["tavily"], call, f"extract {url} via tavily",
-                                       ("tavily", "extract"))
+        response = await self._attempt(cost, call, f"extract {url} via tavily",
+                                       ("tavily", "extract"), reserved=reserved)
         if response is None:
             return None
         for document in response.documents:
             return document.content or ""
         return None
+
+    def ticket_of(self, url: str) -> int | None:
+        """The ticket of this build's browser read of ``url``, if it started one."""
+        return self._ticket_by_url.get(url)
+
+    def expected_read_cost(self) -> int:
+        """What reading one page is expected to cost now: kernel's unit when a session is
+        free or the queue would serve it in time, else a render's 3 units."""
+        pool = self._kernel
+        if pool is None or not pool.usable():
+            return RENDER_COST
+        if pool.has_free_session() or (
+                pool.expected_wait(self._kernel_load_time()) <= self._queue_wait_limit()):
+            return KERNEL_COST
+        return RENDER_COST
 
     async def research(self, query: str, fields: tuple[str, ...],
                        reserved: bool = False) -> list[str]:

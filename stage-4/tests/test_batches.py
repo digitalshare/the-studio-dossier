@@ -236,3 +236,64 @@ def test_only_a_stage4_export_holds_batches():
         del unmarked["state"]["stage"]  # a stage-3 shape never has batches (H-15)
         assert (await api.http.post("/_test/import", json=unmarked)).status_code == 422
     run(t)
+
+
+def test_an_integer_of_any_length_out_of_range_is_422():
+    async def t(api):
+        for digits in ("1" + "0" * 5000, "-" + "9" * 5000, "1" + "0" * 30):
+            raw = ('{"domains": ["a.test"], "budget_units": ' + digits + "}").encode()
+            assert (await post(api, None, raw=raw)).status_code == 422
+        assert api.app.state.store.state.batches == {}
+    run(t)
+
+
+class Dropping(ByProvider):
+    """Nimble never answers the searches (a lost call, not a refusal)."""
+
+    async def search(self, query, provider="nimble", **kwargs):
+        if provider == "nimble":
+            self.providers.append(provider)
+            from web_router import ProviderError
+            error = ProviderError("nimble", "connection dropped")
+            error.status_code = None
+            raise error
+        return await super().search(query, provider=provider, **kwargs)
+
+
+def test_tavily_answers_a_domain_search_nimble_lost(monkeypatch):
+    """B1 (S1-064): a domain search Nimble never answers goes to Tavily too, as a refused
+    one does; one for want of budget does not (above)."""
+    monkeypatch.setenv("TAVILY_API_KEY", "local")
+    from test_research import run_engine
+    lost = Dropping(corpus("acme-robotics.test").pages)
+    run_engine(lost)
+    assert "tavily" in lost.providers
+
+
+def test_a_build_whose_every_call_fails_ends_well_inside_the_bound(monkeypatch):
+    """Every call refused after 0.95 s (fast regime): no repeat that could only end past
+    the cut-off is started, so the build ends failed with room to spare."""
+    import time
+
+    from test_research import FULL, _refusal, run_engine_job
+
+    monkeypatch.setenv("NIMBLE_BASE_URL", "http://nimble.test")  # the fast regime (R-04)
+    monkeypatch.setenv("TAVILY_API_KEY", "local")
+
+    class AllFail(FakeRouter):
+        async def search(self, query, **kwargs):
+            await asyncio.sleep(0.95)
+            raise _refusal(500)
+
+        async def extract(self, url, **kwargs):
+            await asyncio.sleep(0.95)
+            raise _refusal(500)
+
+        async def submit_research(self, query, **kwargs):
+            await asyncio.sleep(0.95)
+            raise _refusal(500)
+
+    started = time.monotonic()
+    result, spent = run_engine_job(AllFail(FULL))
+    assert not result.succeeded and spent == 0
+    assert time.monotonic() - started < 8.5
