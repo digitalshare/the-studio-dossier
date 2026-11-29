@@ -74,7 +74,7 @@ Research strategy knobs (the defaults are the measured best; see "Research" belo
   idempotent responses, each dossier (its stage-3 export shape; each completed build is its
   own row, written once; a running build's start and its spend, saved at each charge), the
   feed and its counters, and the clock once set. Reset and import rewrite it in one
-  transaction. A failed commit stops the process, so the restart serves what the disk
+  transaction. A failed commit, or a transaction that cannot start, stops the process (exit 70), so the restart serves what the disk
   holds. On start the file is loaded; a build that was running at the stop is logged as a
   failed build at its own time with its spend, and the dossier keeps its outcome (a ready
   dossier stays ready; ruling G-09); the clock reads what it read before (import never
@@ -155,9 +155,13 @@ Behaviour worth knowing:
   so a delayed earlier answer never overwrites a later one and slow reads still apply.
 - Every request, body included, has 10 s; past that its outcome is uncertain.
 - `/contested` reads the whole list, then each dossier, six at a time.
+- An empty value says the same on every screen (`format.noValueText`): "Not found in the
+  sources read" only once a research has completed; before that "Researching…", "No
+  source could be reached yet" (a failed first build) or "Not researched yet".
 - Executives (stage 3) appear as a full-width card after the six fields on the dossier
   screen (one row per title with its person and sources) and as a section on the evidence
-  screen (candidates by title). They carry no test ids, and `/contested` lists only the six
+  screen (candidates by title), and a title whose sources name different people is marked
+  contested there. They carry no test ids, and `/contested` lists only the six
   fields (the screens' test ids name those six).
 - A 401 on any read or write signs the browser out and opens sign-in, coming back after
   (one place: `api.js`).
@@ -223,14 +227,22 @@ kernel browser session (ruling B-10; `research/kernel.py`), 1 unit a page: WebRo
 when idle 20 s. At most 4 sessions are open across the service, each loading one page at a
 time. Kernel is used for every page whenever it can serve it (ruling R3-1). A read goes to
 a Nimble render instead when kernel is not configured, an open is refused with no session
-open (the pool rests 30 s, or 1.1 s after a 429 "too many sessions"), a session is gone
-(the read tries past every stale session to a fresh one first), the session's text does not
-look like a page's (empty, one long line with no line breaks, header lines merged or not
-ended by a blank line), no session frees up within 2 s, or 16 reads already wait (a burst
-of builds overflows to render rather than queue past the 10 s bound). A kernel read's unit
-is reserved before it waits for a session, so cheaper-planned reads keep their budget, and
-is charged once a page was served (even if reading its text then fails). A page answered
-with an error status is no page: no text, no version, no charge. Every exit of a read,
+open (the pool rests 30 s, or 1.1 s after a 429 "too many sessions"; with sessions open, a
+429 only stops new opens for 1.1 s while they keep serving), a session is gone (the read
+tries past every stale session to a fresh one first), the session's text does not look like
+a page's (empty, one long line with no line breaks, header lines merged or not ended by a
+blank line), kernel answers the load with an error status other than 404/410, or the wait
+for a session would not fit the build's time. That limit is by time, not queue length: a
+read waits while its expected wait (reads ahead, 4 at a time, at the pool's median load
+time) still leaves time to load the page, to render it if the wait runs out (1 s beyond the
+build's median answer time), and for the rounds of calls the build makes after it, all
+before the 8.8 s cut-off of ruling R-04, in either regime. So a burst of builds is served
+by kernel as far as kernel can serve it in time, and only the rest goes to render (S3-KQ).
+A kernel read's unit is reserved before it waits for a session, so cheaper-planned reads
+keep their budget; if it falls back to render, the reservation is topped up to the render's
+3 units rather than released, so later, lower-priority reads cannot take its place (N1). It
+is charged once a page was served (even if reading its text then fails). A page kernel
+answers with 404 or 410 is no page: no text, no version, no charge. Every exit of a read,
 cancellation included, gives its session back or retires it, and a build that runs out of
 time or budget never retires a healthy session.
 The Nimble render costs 3 units a URL, asked for as markdown (Nimble serves markdown or HTML, no plain text). The

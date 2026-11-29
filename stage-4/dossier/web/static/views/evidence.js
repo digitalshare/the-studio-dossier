@@ -3,7 +3,8 @@
 import { request } from "../api.js";
 import { chip, h, loading, notice, replace, safeLink } from "../dom.js";
 import {
-  EXEC_TITLES, FIELDS, dataValue, kindLabel, providerLabel, statusLabel, value, when,
+  EXEC_TITLES, FIELDS, contestedTitles, dataValue, kindLabel, noValueText, providerLabel, statusLabel,
+  value, when,
 } from "../format.js";
 import { notFound } from "./common.js";
 import { showNormalisedUrl } from "./dossier.js";
@@ -41,8 +42,8 @@ export async function renderEvidence(app, domain) {
           chip(field.status, statusLabel(field.status))),
         // The container is always there; its children are the candidates, or the empty marker.
         h("div", { class: "candidates", testid: `evidence-${name}` },
-          field.candidates === undefined ? citedOnly(name, field)
-          : field.candidates.length === 0 ? empty(name)
+          field.candidates === undefined ? citedOnly(name, field, d)
+          : field.candidates.length === 0 ? empty(name, d)
           : field.candidates.map((c, i) => candidateCard(c, value(name, c.value), {
             testid: `candidate-${name}-${i + 1}`,
             dataset: {
@@ -51,13 +52,14 @@ export async function renderEvidence(app, domain) {
             },
           }))));
     }),
-    d.fields.executives ? executivesEvidence(d.fields.executives) : null);
+    d.fields.executives ? executivesEvidence(d.fields.executives, d) : null);
 }
 
 // Stage 3: every executives candidate, grouped by title, in rank order within each. No
 // test ids: the screens' test ids name the six fields only.
-function executivesEvidence(field) {
+function executivesEvidence(field, d) {
   const candidates = field.candidates || [];
+  const disputed = contestedTitles(field);
   return h("section", { class: "card", "aria-labelledby": "evidence-head-executives" },
     h("div", { class: "section-head" },
       h("h2", { id: "evidence-head-executives" }, "Executives"),
@@ -65,9 +67,10 @@ function executivesEvidence(field) {
     EXEC_TITLES.map(([title, label]) => {
       const mine = candidates.filter((c) => c.title === title);
       return h("div", { class: "exec-title" },
-        h("h3", {}, label),
+        h("div", { class: "section-head" }, h("h3", {}, label),
+          disputed.has(title) ? chip("contested", statusLabel("contested")) : null),
         mine.length === 0
-          ? h("p", { class: "muted" }, "No source names one.")
+          ? h("p", { class: "muted" }, emptyText(d))
           : h("div", { class: "candidates" }, mine.map((c) =>
             candidateCard(c, c.value, { dataset: { selected: String(c.selected) } }))));
     }));
@@ -89,15 +92,21 @@ function candidateCard(c, shownValue, props) {
       h("span", { class: "muted" }, `retrieved ${when(c.retrieved_at)}`)));
 }
 
-function empty(name) {
-  return h("p", { class: "empty", testid: `evidence-empty-${name}` }, "No source supports a value for this field.");
+// The same words as the dossier screen (X1, X3): "no source supports a value" only once a
+// research has completed and read its sources.
+function emptyText(d) {
+  return d.researched_at ? "Not found in the sources read: no source supports a value." : `${noValueText(d)}.`;
+}
+
+function empty(name, d) {
+  return h("p", { class: "empty", testid: `evidence-empty-${name}` }, emptyText(d));
 }
 
 // A service from before candidates were recorded (stage 1, ruling B-21) sends only the
 // selected value and its citations: show those, and say what is not known, instead of
 // candidates claiming a kind, date or selection the data does not have.
-function citedOnly(name, field) {
-  if (field.citations.length === 0) return empty(name);
+function citedOnly(name, field, d) {
+  if (field.citations.length === 0) return empty(name, d);
   return field.citations.map((c) =>
     h("article", { class: "candidate" },
       h("div", { class: "section-head" }, h("span", { class: "value break" }, value(name, field.value))),

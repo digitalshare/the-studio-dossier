@@ -188,7 +188,11 @@ class _transaction:
         self._db = db
 
     def __enter__(self) -> sqlite3.Connection:
-        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            self._db.execute("BEGIN IMMEDIATE")
+        except sqlite3.Error:
+            log.critical("journal transaction could not start; stopping", exc_info=True)
+            os._exit(70)
         return self._db
 
     def __exit__(self, kind: Any, *_: Any) -> None:

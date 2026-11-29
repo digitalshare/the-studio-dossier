@@ -50,4 +50,23 @@ export function when(iso) {
   })} UTC`;
 }
 
+// What an empty value says, on every screen (X1, X3): "not found" only once a research has
+// completed, since only then were sources read; before that, what is happening instead.
+export function noValueText(d) {
+  if (d.researched_at) return "Not found in the sources read";
+  if (d.state === "building") return "Researching…";
+  if (d.state === "failed") return "No source could be reached yet";
+  return "Not researched yet";
+}
+
+// The executive titles whose candidates name more than one person (X2).
+export function contestedTitles(field) {
+  const names = new Map();
+  for (const c of field.candidates || []) {
+    if (!names.has(c.title)) names.set(c.title, new Set());
+    names.get(c.title).add(dataValue(c.value).trim());
+  }
+  return new Set([...names].filter(([, set]) => set.size > 1).map(([title]) => title));
+}
+
 export const units = (n) => `${Number(n).toLocaleString("en-US")} ${n === 1 ? "unit" : "units"}`;

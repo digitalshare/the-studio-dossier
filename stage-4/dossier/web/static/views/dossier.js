@@ -6,7 +6,8 @@
 import { Reads, Write } from "../api.js";
 import { chip, h, loading, notice, replace, safeLink } from "../dom.js";
 import {
-  EXEC_TITLES, FIELDS, dataValue, kindLabel, providerLabel, statusLabel, units, value, when,
+  EXEC_TITLES, FIELDS, contestedTitles, dataValue, kindLabel, noValueText, providerLabel, statusLabel,
+  units, value, when,
 } from "../format.js";
 import { notFound } from "./common.js";
 
@@ -140,12 +141,6 @@ export function showNormalisedUrl(domain, suffix) {
   if (location.pathname !== wanted) history.replaceState(null, "", wanted);
 }
 
-// What an empty field says: it depends on whether any research has completed yet.
-function noValueText(d) {
-  if (d.researched_at) return "Not found in the sources read";
-  return d.state === "building" ? "Researching…" : "Not researched yet";
-}
-
 function fieldCard(name, label, field, d) {
   const candidates = field.candidates || []; // a stage-1 API sends none (ruling B-21)
   const hasValue = field.value !== null && field.value !== undefined;
@@ -178,32 +173,36 @@ function fieldCard(name, label, field, d) {
 function executivesCard(field, d) {
   const candidates = field.candidates || [];
   const members = new Map((field.value || []).map((m) => [m.title, m.name]));
+  const disputed = contestedTitles(field);
   return h("article", { class: "field executives", dataset: { status: field.status } },
     h("div", { class: "field-top" },
       h("span", { class: "field-label" }, "Executives"),
       chip(field.status, statusLabel(field.status))),
-    field.status === "contested"
-      ? h("p", { class: "muted" }, "Sources disagree on at least one title. Each title shows its most authoritative, most recent source.")
+    disputed.size
+      ? h("p", { class: "muted" }, `Sources disagree on the ${EXEC_TITLES.filter(([t]) => disputed.has(t)).map(([, , short]) => short).join(" and ")}. `,
+        "Each title shows its most authoritative, most recent source.")
       : null,
-    h("dl", { class: "members" }, EXEC_TITLES.flatMap(([title, label, short]) => {
+    h("dl", { class: "members" }, EXEC_TITLES.map(([title, label, short]) => {
       const name = members.get(title);
       const sources = name === undefined ? []
         : candidates.filter((c) => c.title === title && dataValue(c.value).trim() === dataValue(name).trim());
-      return [
-        h("dt", { class: "field-label" }, label, " ", h("span", { class: "muted" }, `(${short})`)),
+      const names = new Set(candidates.filter((c) => c.title === title).map((c) => dataValue(c.value).trim()));
+      return h("div", { class: "member" },
+        h("dt", { class: "field-label" }, label, " ", h("span", { class: "muted" }, `(${short})`),
+          disputed.has(title) ? [" ", chip("contested", statusLabel("contested"))] : null),
         h("dd", {},
           name === undefined
-            // Executives may never have been researched (state imported from stage 1 or 2):
-            // say "yet" rather than claim the sources were searched for this title.
-            ? h("p", { class: "field-none" }, d.researched_at ? "Not found yet" : noValueText(d))
+            ? h("p", { class: "field-none" }, noValueText(d))
             : h("p", { class: "member-name break" }, name),
+          disputed.has(title)
+            ? h("p", { class: "muted" }, `Sources name ${names.size} different people for this title.`)
+            : null,
           sources.length ? h("ol", { class: "citations", "aria-label": `${label} sources` }, sources.map((c, i) =>
             h("li", { class: "citation" },
               h("blockquote", { class: "break" }, `“${c.excerpt}”`),
               h("div", { class: "meta" },
                 safeLink(c.url, c.url, { class: "break", id: `exec-link-${title}-${i + 1}` }),
-                sourceFacts(candidates, c))))) : null),
-      ];
+                sourceFacts(candidates, c))))) : null));
     })));
 }
 

@@ -21,7 +21,7 @@ from typing import Any, TypeVar
 from web_router import ExtractFailedError, ProviderError, WebRouterError
 
 from dossier.research import BuildJob
-from dossier.research.kernel import (KERNEL_COST, LOAD_TIMEOUT, MAX_QUEUE_WAIT, MAX_SESSIONS, KernelPool,
+from dossier.research.kernel import (KERNEL_COST, LOAD_TIMEOUT, MAX_SESSIONS, KernelPool,
                                      KernelUnavailable)
 from dossier.research.pages import looks_like_page_text
 
@@ -47,6 +47,8 @@ MIN_CALL_SECONDS = 30.0    # no call starts with less than this left (ruling A-0
 RESEARCH_SECONDS = 240.0   # how long a research run is waited for (live runs take minutes)
 FAST_ANSWER = 1.0          # ruling R-04: while every answer arrives within this, the build
 FAST_CUTOFF = 8.8          # starts no call or attempt after this many seconds
+RENDER_FALLBACK = 1.0      # seconds, beyond this build's typical answer time, that a read
+                           # giving up on kernel keeps for its render and the page's reading
 MAX_STATUS_RECHECKS = 30   # refused or unreadable status checks of one run before giving up
 # Provider requests in flight across all builds. Enough that 50 concurrent builds whose
 # calls take about a second never queue (spec §8, 10 s; §2, 50 requests in flight), and
@@ -274,71 +276,111 @@ class Gateway:
         """Units one page's browser text is expected to cost now."""
         return KERNEL_COST if self._kernel is not None and self._kernel.usable() else RENDER_COST
 
-    async def read_page(self, url: str) -> tuple[str | None, str]:
+    async def read_page(self, url: str, rounds_after: int = 0) -> tuple[str | None, str]:
         """A page's browser text and the provider that served it. A kernel session is
         preferred whenever one can serve the page in time (ruling R3-1); otherwise, or when
         the session fails or its text does not look like a page's, a Nimble render. None
         when the page does not exist (an error status from kernel: no text, no version, no
-        charge). Raises CallFailed when no reader answered."""
-        text = await self._kernel_read(url)
+        charge). Raises CallFailed when no reader answered. ``rounds_after``: the rounds of
+        calls the build still makes after this read, which a wait for kernel leaves time for."""
+        text, held = await self._kernel_read(url, rounds_after)
         if text is _MISSING:
             return None, "kernel"
         if text is not None:
             return text, "kernel"
+        if held:
+            # The kernel unit is still reserved: top it up to a render's cost, so the page
+            # keeps its place in the budget ahead of later, lower-priority reads (N1).
+            if not self.budget.reserve(RENDER_COST - KERNEL_COST):
+                self.budget.settle(KERNEL_COST, charged=False)
+            else:
+                return await self.extract(url, render=True, reserved=True), "nimble"
         return await self.extract(url, render=True), "nimble"
 
-    async def _kernel_read(self, url: str) -> Any:
-        """The page's kernel text, ``_MISSING`` for an error status, or None to read it
-        another way. Its unit is reserved before waiting for a session (so later, cheaper
-        reads cannot take it) and charged once a page was served."""
+    async def _kernel_read(self, url: str, rounds_after: int) -> tuple[Any, bool]:
+        """The page's kernel text, ``_MISSING`` for a page that does not exist, or None to
+        read it another way; and whether its kernel unit is still reserved (for the caller
+        to keep for a render). The unit is reserved before waiting for a session (so later,
+        cheaper reads cannot take it) and charged once a page was served."""
         pool = self._kernel
-        if (pool is None or not pool.usable() or pool.expected_wait() > MAX_QUEUE_WAIT
-                or self.out_of_time() or not self.budget.reserve(KERNEL_COST)):
-            return None
-        charged = False
+        if pool is None or not pool.usable() or self.out_of_time():
+            return None, False
+        if (pool.expected_wait(self._kernel_load_time()) > self._kernel_wait_limit(rounds_after)
+                or not self.budget.reserve(KERNEL_COST)):
+            return None, False
+        load = {"charged": False}
+        keep = False
         try:
-            for _ in range(MAX_SESSIONS + 1):  # past every stale session to a fresh one
-                try:
-                    handle = await pool.acquire(MAX_QUEUE_WAIT)
-                except KernelUnavailable as exc:
-                    log.info("%s: %s", url, exc)
-                    return None
-                healthy, started = False, time.monotonic()
-                try:
-                    if self.out_of_time():
-                        healthy = True  # this build's limit, not the session's
-                        return None
-                    async with self._slots:
-                        status = await asyncio.wait_for(pool.goto(handle, url), LOAD_TIMEOUT + 5)
-                        if status is not None and status >= 400:
-                            healthy = True
-                            return _MISSING
-                        self.budget.settle(KERNEL_COST, charged=True)  # a page was served
-                        charged = True
-                        text = await asyncio.wait_for(pool.read(handle), LOAD_TIMEOUT + 5)
-                    healthy = True
-                    self._timed(started)
-                    self._answered.add(("kernel", "load"))
-                    self._job.succeeded = True
-                    if looks_like_page_text(text):
-                        return text
-                    log.info("kernel text of %s does not look like a page; rendering", url)
-                    return None
-                except asyncio.TimeoutError:
-                    self._fast = False
-                    return None  # no answer in time: render rather than wait again
-                except Exception as exc:  # noqa: BLE001 - the session failed (gone, crashed)
-                    log.info("kernel session failed on %s: %s", url, exc)
-                    if charged:
-                        return None  # served but unread: render it
-                finally:
-                    pool.give_back(handle, healthy=healthy, took=time.monotonic() - started)
-            return None
+            value = await self._kernel_attempts(pool, url, load, rounds_after)
+            keep = value is None and not load["charged"]
+            return value, keep
         finally:
-            if not charged:
+            if not load["charged"] and not keep:
                 self.budget.settle(KERNEL_COST, charged=False)
 
-    async def extract(self, url: str, render: bool = False) -> str | None:
+    def _kernel_load_time(self) -> float:
+        """How long one kernel load is expected to take: the pool's recent loads, or before
+        any, this build's provider answers so far (0.5 s before any answer)."""
+        assert self._kernel is not None
+        return self._kernel.load_time(self.median_answer() or 0.5)
+
+    def _kernel_wait_limit(self, rounds_after: int) -> float:
+        """Seconds a page read may wait for a kernel session: the wait must leave time to
+        load the page, for a render if the wait runs out (``RENDER_FALLBACK`` beyond this
+        build's median answer time) and for the ``rounds_after`` rounds of calls that
+        follow, all before the fast regime's cut-off (R-04), whichever regime the build is
+        in: a queue for kernel never makes a build longer than the 10 s bound allows, even
+        once a slow answer under load has ended the fast regime. Within that, waiting is
+        preferred to a render, which costs three times as much (S3-KQ)."""
+        left = min(FAST_CUTOFF - self.elapsed(), self.remaining() - MIN_CALL_SECONDS)
+        answer = self.median_answer()
+        return left - RENDER_FALLBACK - (1 + rounds_after) * answer - self._kernel_load_time()
+
+    async def _kernel_attempts(self, pool: KernelPool, url: str, load: dict[str, bool],
+                               rounds_after: int) -> Any:
+        """Text, ``_MISSING`` or None; ``load["charged"]`` once a served load is charged."""
+        for _ in range(MAX_SESSIONS + 1):  # past every stale session to a fresh one
+            try:
+                handle = await pool.acquire(self._kernel_wait_limit(rounds_after))
+            except KernelUnavailable as exc:
+                log.info("%s: %s", url, exc)
+                return None
+            healthy, started = False, time.monotonic()
+            try:
+                if self.out_of_time():
+                    healthy = True  # this build's limit, not the session's
+                    return None
+                async with self._slots:
+                    status = await asyncio.wait_for(pool.goto(handle, url), LOAD_TIMEOUT + 5)
+                    if status in (404, 410):  # no such page: no text, version or charge
+                        healthy = True
+                        return _MISSING
+                    if status is not None and status >= 400:
+                        healthy = True  # refused or failing for kernel: try a render (N4)
+                        return None
+                    self.budget.settle(KERNEL_COST, charged=True)  # a page was served
+                    load["charged"] = True
+                    text = await asyncio.wait_for(pool.read(handle), LOAD_TIMEOUT + 5)
+                healthy = True
+                self._timed(started)
+                self._answered.add(("kernel", "load"))
+                self._job.succeeded = True
+                if looks_like_page_text(text):
+                    return text
+                log.info("kernel text of %s does not look like a page; rendering", url)
+                return None
+            except asyncio.TimeoutError:
+                self._fast = False
+                return None  # no answer in time: render rather than wait again
+            except Exception as exc:  # noqa: BLE001 - the session failed (gone, crashed)
+                log.info("kernel session failed on %s: %s", url, exc)
+                if load["charged"]:
+                    return None  # served but unread: render it
+            finally:
+                pool.give_back(handle, healthy=healthy, took=time.monotonic() - started)
+        return None
+
+    async def extract(self, url: str, render: bool = False, reserved: bool = False) -> str | None:
         """The served text of ``url`` through Nimble, or None when it has no page. With
         ``render`` Nimble loads the page in a browser and serves the text the browser shows
         once it has loaded, with no control activated: the page's text in stage 2."""
@@ -351,7 +393,8 @@ class Gateway:
                                         provider_options=options, data_apis=False)
 
         cost = RENDER_COST if render else EXTRACT_COST["nimble"]
-        response = await self._attempt(cost, call, f"extract {url}", ("nimble", "extract"))
+        response = await self._attempt(cost, call, f"extract {url}", ("nimble", "extract"),
+                                       reserved=reserved)
         if response is None:
             return None
         for document in response.documents:

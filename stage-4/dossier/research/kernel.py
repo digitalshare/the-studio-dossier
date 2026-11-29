@@ -6,8 +6,10 @@ vendors). Each loads one page at a time; a read waits for a free session, or ope
 while fewer are open. The gateway falls back to a Nimble render when the pool can't serve
 a read: kernel is not configured, an open was refused (the pool then rests for
 ``OPEN_COOLDOWN``), a session died, the text does not look like a page's text, or the
-expected wait for a session is longer than ``MAX_QUEUE_WAIT`` or ``MAX_WAITING`` reads already
-wait (so a burst of builds never queues past the 10 s bound; the overflow goes to render).
+expected wait for a session would not leave the build time to load the page before it
+stops starting calls (the gateway's wait limit). A burst of builds therefore queues for
+kernel as long as kernel can serve it in time, and only the reads it could not serve in
+time go to render (S3-KQ).
 """
 from __future__ import annotations
 
@@ -23,9 +25,6 @@ log = logging.getLogger("dossier.research")
 
 KERNEL_COST = 1          # units per page loaded in a session (opening a session is free)
 MAX_SESSIONS = 4         # sessions open at once, across all builds
-MAX_QUEUE_WAIT = 2.0     # seconds a read may expect to wait for a session; beyond, render
-MAX_WAITING = 16         # reads waiting for a session at once: one build's reads fit, a
-                         # burst of builds overflows to render
 OPEN_COOLDOWN = 30.0     # after a refused open, the pool is not used for this long
 BUSY_COOLDOWN = 1.1      # after an open answered 429 (sessions busy), only this long
 IDLE_RELEASE = 20.0      # a session idle this long is released
@@ -50,22 +49,25 @@ class KernelPool:
         self._open = 0
         self._waiters: deque[asyncio.Future[Any]] = deque()
         self._rest_until = 0.0
+        self._no_open_until = 0.0  # after a 429 on open: use open sessions, open none (N2)
         self._load_times: deque[float] = deque(maxlen=50)
         self._last_used: dict[int, float] = {}
 
     def usable(self) -> bool:
         return time.monotonic() >= self._rest_until
 
-    def expected_wait(self) -> float:
-        """Seconds a new read would expect to wait for a session; infinite once
-        ``MAX_WAITING`` reads wait (a longer queue is a burst that kernel cannot absorb in
-        time: those reads go to render)."""
-        if self._idle or self._open < MAX_SESSIONS:
+    def load_time(self, unmeasured: float) -> float:
+        """The median time of the pool's recent loads; ``unmeasured`` before any."""
+        if not self._load_times:
+            return unmeasured
+        return sorted(self._load_times)[len(self._load_times) // 2]
+
+    def expected_wait(self, load_time: float) -> float:
+        """Seconds a new read would expect to wait for a session: the reads already waiting
+        go first, ``MAX_SESSIONS`` at a time, each taking ``load_time``."""
+        if self._idle or self._can_open():
             return 0.0
-        if len(self._waiters) >= MAX_WAITING:
-            return math.inf
-        per_load = sorted(self._load_times)[len(self._load_times) // 2] if self._load_times else 0.5
-        return math.ceil((len(self._waiters) + 1) / MAX_SESSIONS) * per_load
+        return math.ceil((len(self._waiters) + 1) / MAX_SESSIONS) * load_time
 
     async def acquire(self, wait_limit: float) -> Any:
         """A session for one load: an idle one, a newly opened one while fewer than
@@ -78,7 +80,7 @@ class KernelPool:
                 raise KernelUnavailable("kernel is resting after a refused open")
             if self._idle:
                 return self._idle.pop()
-            if self._open < MAX_SESSIONS:
+            if self._can_open():
                 self._open += 1
                 try:
                     return await self._router.open_browser("kernel")
@@ -124,12 +126,18 @@ class KernelPool:
         else:
             waiter.cancel()
 
+    def _can_open(self) -> bool:
+        return self._open < MAX_SESSIONS and time.monotonic() >= self._no_open_until
+
     def _refused(self, exc: Exception) -> None:
         """An open was refused. With other sessions open the pool goes on serving with
-        those; with none, it rests (briefly when the vendor only said it is busy)."""
-        if self._open > 0:
-            return
+        those, opening no new one for a moment after a 429 (a repeat that soon is refused
+        again); with none open, it rests (briefly when the vendor only said it is busy)."""
         busy = getattr(exc, "status_code", None) == 429 or "429" in str(exc)
+        if self._open > 0:
+            if busy:
+                self._no_open_until = time.monotonic() + BUSY_COOLDOWN
+            return
         self._rest_until = time.monotonic() + (BUSY_COOLDOWN if busy else OPEN_COOLDOWN)
         self._wake_all()
 

@@ -19,6 +19,7 @@ class KernelRouter(FakeRouter):
         super().__init__(pages, claims, **kwargs)
         self.open_fails, self.die_on, self.flat = open_fails, set(die_on), set(flat)
         self.merged, self.missing, self.slow = set(merged), set(missing), slow
+        self.forbidden: set = set()
         self.opened = self.released = 0
         self.live = 0
         self.most_live = 0
@@ -43,6 +44,8 @@ class KernelRouter(FakeRouter):
                     await asyncio.sleep(router.slow)
                 if url in router.missing:
                     return SimpleNamespace(status_code=404)
+                if url in router.forbidden:
+                    return SimpleNamespace(status_code=403)
                 router.live += 1
                 router.most_live = max(router.most_live, router.live)
                 self.url = url
@@ -116,20 +119,57 @@ def test_at_most_four_sessions_however_many_pages(kernel_env):
     assert router.opened <= MAX_SESSIONS and router.most_live <= MAX_SESSIONS
 
 
-def test_a_burst_beyond_the_queue_limit_overflows_to_render():
-    import asyncio
-    import math
-
-    from dossier.research.kernel import MAX_WAITING, KernelPool
+def test_the_expected_wait_counts_the_reads_ahead():
+    from dossier.research.kernel import KernelPool
 
     async def body():
         pool = KernelPool(router=None)
+        assert pool.expected_wait(0.1) == 0.0  # a session can be opened
         pool._open = MAX_SESSIONS  # every session busy  # noqa: SLF001
-        assert pool.expected_wait() < math.inf
         loop = asyncio.get_running_loop()
-        pool._waiters.extend(loop.create_future() for _ in range(MAX_WAITING))  # noqa: SLF001
-        assert pool.expected_wait() == math.inf
+        pool._waiters.extend(loop.create_future() for _ in range(7))  # noqa: SLF001
+        assert pool.expected_wait(0.1) == pytest.approx(0.2)  # two rounds of loads ahead
+        assert pool.load_time(0.5) == 0.5
+        pool._load_times.extend([0.05, 0.08, 0.3])  # noqa: SLF001
+        assert pool.load_time(0.5) == 0.08
     asyncio.run(body())
+
+
+def _many(n):
+    return [_page(f"https://acme-robotics.test/p{i:02d}",
+                  f"Acme Robotics was founded in {1990 + i}.") for i in range(n)]
+
+
+def test_a_queue_that_kernel_serves_in_time_waits_for_it(kernel_env, monkeypatch):
+    """S3-KQ: however long the queue, a read waits for kernel while the wait still lets the
+    build load the page before its cut-off; none goes to a 3-unit render. (Ten loads one at
+    a time take 2.5 s, past any fixed 2 s wait limit.)"""
+    import dossier.research.kernel as kernel
+    monkeypatch.setenv("NIMBLE_BASE_URL", "http://nimble.test")  # the fast regime (R-04)
+    monkeypatch.setattr(kernel, "MAX_SESSIONS", 1)
+    pages = _many(10)
+    router = KernelRouter(pages, slow=0.25)
+    _, spent = run_engine(router)
+    assert calls(router, "render") == []
+    assert len(calls(router, "kernel")) == len(pages)
+    assert spent == len(calls(router, "search")) + 25 + len(pages)
+
+
+def test_reads_kernel_cannot_serve_in_time_go_to_render(kernel_env, monkeypatch):
+    """S3-KQ: the reads whose wait would run past the cut-off are rendered instead, and the
+    build still ends in time."""
+    import time
+
+    import dossier.research.gateway as gateway
+    import dossier.research.kernel as kernel
+    monkeypatch.setenv("NIMBLE_BASE_URL", "http://nimble.test")  # the fast regime (R-04)
+    monkeypatch.setattr(kernel, "MAX_SESSIONS", 1)
+    monkeypatch.setattr(gateway, "FAST_CUTOFF", 2.0)
+    router = KernelRouter(_many(10), slow=0.3)
+    started = time.monotonic()
+    _, spent = run_engine(router)
+    assert calls(router, "render") and calls(router, "kernel")
+    assert time.monotonic() - started < 3.0 and spent <= 80
 
 
 def test_merged_header_lines_are_rendered_instead(kernel_env):
@@ -200,3 +240,54 @@ def test_running_out_of_time_keeps_healthy_sessions(kernel_env, monkeypatch):
     monkeypatch.setattr(gateway.Gateway, "out_of_time", lambda self: True)
     run_engine(router)  # a fresh engine: its own pool; nothing may be released on the way
     assert router.released == 0 and opened >= 1
+
+
+def test_other_error_statuses_are_rendered(kernel_env):
+    """N4: only 404 and 410 mean no page; a 403 to kernel may still render."""
+    router = KernelRouter(FULL)
+    router.forbidden = {FULL[0]["url"]}
+    result, _ = run_engine(router)
+    assert ("render", FULL[0]["url"]) in router.calls and FULL[0]["url"] in result.pages
+
+
+def test_a_busy_vendor_is_not_asked_again_at_once():
+    """N2: after a 429 on open, with a session open, no new open for a moment."""
+    from dossier.research.kernel import KernelPool, KernelUnavailable
+
+    class Busy:
+        def __init__(self):
+            self.opens = 0
+
+        async def open_browser(self, provider):
+            self.opens += 1
+            if self.opens > 1:
+                raise RuntimeError("HTTP 429: too many open sessions")
+            return object()
+
+    async def body():
+        vendor = Busy()
+        pool = KernelPool(vendor)
+        first = await pool.acquire(0.1)          # one open session, in use
+        for _ in range(5):
+            try:
+                await pool.acquire(0.05)
+            except KernelUnavailable:
+                pass
+        pool.give_back(first, healthy=True)
+        return vendor.opens, await pool.acquire(0.1) is first
+    opens, reused = asyncio.run(body())
+    assert opens == 2 and reused  # one refused open, then the open session served
+
+
+def test_a_timed_out_kernel_read_keeps_its_place_in_the_budget(kernel_env, monkeypatch):
+    """N1: a kernel read that falls back to render keeps its reserved unit and tops it up,
+    so lower-priority overflow reads cannot take its budget first."""
+    import dossier.research.kernel as kernel
+    monkeypatch.setattr(kernel, "MAX_SESSIONS", 1)
+    pages = [_page(f"https://acme-robotics.test/p{i:02d}", f"Acme Robotics was founded in {2000 + i}.")
+             for i in range(8)]
+    router = KernelRouter(pages, slow=0.7)
+    result, spent = run_engine(router)
+    assert spent <= 80
+    read = {u for k, u in router.calls if k in ("kernel", "render")}
+    assert pages[0]["url"] in read  # the highest-ranked page is read whatever the route

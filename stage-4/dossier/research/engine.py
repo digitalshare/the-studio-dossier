@@ -151,9 +151,11 @@ class _Build:
                                  self._search(self._combined_query()))
             aimed = self._searches([self._aimed_query(self.company.domain, f)
                                     for f in AIMED_AT])  # reserves before the reads
-            await asyncio.gather(aimed, self._read_queue())
+            # A kernel read may wait for a session only as long as leaves time for the rounds
+            # of calls after it: reads, name searches, then reads again (S3-KQ).
+            await asyncio.gather(aimed, self._read_queue(rounds_after=3))
             await research
-            await self._read_queue()
+            await self._read_queue(rounds_after=2)
             if self.settings.name_searches and self._room() >= len(AIMED_AT) + self.gw.read_cost():
                 name = self.company.name.title()
                 await self._searches([self._aimed_query(name, f) for f in AIMED_AT],
@@ -257,19 +259,20 @@ class _Build:
             others = others[:max(0, self.settings.max_blind_reads - self.blind_reads)]
         return signalled + others
 
-    async def _read_queue(self, blind: bool = False) -> None:
+    async def _read_queue(self, blind: bool = False, rounds_after: int = 0) -> None:
         """Read the URLs due now, as many as the budget allows, in order (earlier ones
-        reserve their units first)."""
+        reserve their units first). ``rounds_after``: rounds of calls the build makes after
+        these reads."""
         cost = self.gw.read_cost()
         room = self._room() - (0 if self.researched else CITED_READS * cost)
         urls = self._to_read(blind)[:max(0, room) // cost]
         self.blind_reads += sum(1 for u in urls if u not in self.cited and not self._signalled(u))
         self.read.update(urls)
-        await asyncio.gather(*(self._read_one(url) for url in urls))
+        await asyncio.gather(*(self._read_one(url, rounds_after) for url in urls))
 
-    async def _read_one(self, url: str) -> None:
+    async def _read_one(self, url: str, rounds_after: int) -> None:
         try:
-            text, provider = await self.gw.read_page(url)
+            text, provider = await self.gw.read_page(url, rounds_after)
         except CallFailed as exc:
             log.info("%s: %s", self.company.domain, exc)
             self.read.discard(url)  # not read: a later step may try again
