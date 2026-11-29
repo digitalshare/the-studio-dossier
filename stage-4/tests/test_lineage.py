@@ -454,3 +454,39 @@ def test_f3_an_original_that_is_a_search_result_is_still_read_as_evidence(kernel
     assert origins["https://daily.test/p"] == "wire.test"
     assert all(loaded(router, p["url"]) for p in pages)
     assert budget.reserved == 0
+
+
+@pytest.mark.parametrize("copies", [2, 3])
+@pytest.mark.parametrize("kernel", [False, True], ids=["render", "kernel"])
+def test_f5_copies_sharing_an_original_whose_read_failed_share_one_fetch(kernel, copies,
+                                                                       monkeypatch):
+    """F5 (H-03): several copies name one original, a search result of the round whose
+    browser read fails (the render answers 500; on kernel the session dies first), while a
+    plain extract serves it. Every copy waits for that read; the failure is recorded as
+    such, so one header fetch is shared and every copy gets the true origin."""
+    import dossier.research.gateway as gateway
+    from test_kernel import KernelRouter
+    from test_research import _refusal
+
+    monkeypatch.setattr(gateway, "RETRY_WAIT_SECONDS", 0.001)  # the 500s are retried quickly
+    original = "https://wirepage.test/p"
+    pages = [copy_of(f"https://copy{i}.test/p", original) for i in range(copies)]
+    pages.append(page(original, "Kind: news\nRegistrant: wire.test",
+                      "The legal name is Acme Robotics Ltd."))
+
+    def failing_render(base):
+        class Router(base):
+            async def extract(self, url, provider_options=None, **kwargs):
+                if url == original and (provider_options or {}).get("render"):
+                    self.calls.append(("render", url))
+                    raise _refusal(500)
+                return await super().extract(url, provider_options, **kwargs)
+        return Router
+
+    router = (failing_render(KernelRouter)(pages, die_on={original}) if kernel
+              else failing_render(FakeRouter)(pages))
+    origins, budget, router = asyncio.run(_round(pages, 80, monkeypatch, kernel=kernel,
+                                                 sessions=4, router=router))
+    assert all(origins[f"https://copy{i}.test/p"] == "wire.test" for i in range(copies))
+    assert [u for k, u in router.calls if k == "extract"].count(original) == 1
+    assert budget.reserved == 0

@@ -49,6 +49,7 @@ from dossier.research.support import (INVESTOR_PHRASES, STATEMENT_PHRASES, Compa
                                       investor_names, supported_values)
 
 T = TypeVar("T")
+PAGE, NO_PAGE, FAILED = "page", "no page", "failed"  # a browser read's outcome
 log = logging.getLogger("dossier.research")
 
 # Words added to the company's domain or name to aim a search at one field, and the most
@@ -135,6 +136,9 @@ class _Build:
         self.booked: set[str] = set()  # copies with a unit booked for their original
         self.held_unit = False  # a binding round holds 1 unit back for an original (C-08)
         self.waiting: set[str] = set()  # the round's reads waiting for that unit
+        # each browser read's outcome: PAGE (text read), NO_PAGE (a provider answered that
+        # there is no page) or FAILED (no answer, refused, or empty text)
+        self.read_outcome: dict[str, str] = {}
         self.reads: list[asyncio.Future[None]] = []         # every browser read started
         self.resolving: list[asyncio.Future[None]] = []     # origins being resolved
         self.queries: set[str] = set()
@@ -379,10 +383,16 @@ class _Build:
                     url, on_text=lambda served: self._book_original(url, served))
             except CallFailed as exc:
                 log.info("%s: %s", self.company.domain, exc)
+                self.read_outcome[url] = FAILED
                 self.read.discard(url)  # not read: a later step may try again
                 return
-            if not (text and text.strip()):
+            if text is None:  # a provider answered that there is no page (H-03: unserved)
+                self.read_outcome[url] = NO_PAGE
                 return
+            if not text.strip():  # served, but nothing in it: not an answered "no page"
+                self.read_outcome[url] = FAILED
+                return
+            self.read_outcome[url] = PAGE
             # Reading a page is CPU work on untrusted text: off the event loop, so /health,
             # other builds and their deadlines never wait on it.
             supported, meta = await asyncio.get_running_loop().run_in_executor(
@@ -452,11 +462,16 @@ class _Build:
                 self._start_read(url)
         if url in self.parsed and url not in self.originals:
             await asyncio.shield(self.parsed[url])
-            meta = self.evidence.meta(url)
-            if meta is not None or url in self.read:  # had it, or was served no page
+            outcome = self.read_outcome.get(url)
+            if outcome == PAGE:  # its header came with the read
                 self._give_back(booked)
+                meta = self.evidence.meta(url)
                 return None if meta is None else meta.lineage
-            # the read failed: fetch it, with the unit booked for it
+            if outcome == NO_PAGE:  # answered: no page there
+                self._give_back(booked)
+                return None
+            # The read failed (or gave empty text): one header fetch, shared by every page
+            # waiting on it (another waiter may have started it while this one waited).
         if url in self.originals:  # another page's fetch of it, shared
             self._give_back(booked)
             return await asyncio.shield(self.originals[url])

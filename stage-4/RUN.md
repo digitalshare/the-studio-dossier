@@ -274,8 +274,10 @@ so it answers the same after an export/import.
   then counts as obtained, so no later round reads it again, unless it is a search result
   or a cited page: those stay evidence and are still read in their turn. An original that is the
   round's read waiting for the held unit is read at once, as evidence, not fetched for its
-  header. When this build's read of it was served no page, it is not fetched again (its
-  host stands in); when that read failed, it is fetched with the unit booked for it. A unit booked for an
+  header. Each browser read records its outcome: a page, an answered "no page", or a failure (empty
+  text counts as a failure, not as "no page", H-03). An original whose read was answered with
+  no page is not fetched again (its host stands in); one whose read failed is fetched once,
+  that fetch shared by every copy waiting on it, with the unit booked for it. A unit booked for an
   original is used by that page's own fetch or given back, exactly once; the budget refuses
   (and logs) any give-back beyond what is reserved. A page fetched only for its
   origin is not evidence (H-04). If no provider can serve it in budget and time, its host
