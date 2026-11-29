@@ -104,13 +104,14 @@ These replace "not given" for the rejected alternatives. The labels are the prod
 |---|---|---|---|---|---|
 | SHIPPED single builds, kernel | 711 / 751 | 192 | 7.61 | f8a1a20 and fde764d | |
 | SHIPPED single builds, render | 927-958 / 912-932 | 191-192 | not given | f8a1a20 and fde764d (as sent for shipped builds) | budget-bound at brightwater |
-| rejected: aimed investors lite search | 736 / 776 | 192 | 7.88 | 4d2b20a | costs more for the same fields |
+| rejected: aimed investors lite search, against 712/753 shipped at 4d2b20a | 736 / 776 | 192 | 7.88 | 4d2b20a | +24 / +23 units for the same fields |
+| SHIPPED single builds, kernel, the baseline for that row | 712 / 753 | 192 | 7.63 | 4d2b20a | director's WI-4.1 report, via the producer |
 | rejected: no name searches | 587 / 591 | 191 | 6.17 | f8a1a20 | drops brightwater funding_total (e1); also loses 6 candidate sets and 13 /values rows |
 | FLOOR kernel, hindsight (this seat) | 536 / 543 | 192 if all were reached | 5.62 | 9bdd4c4 | not reachable |
 | FLOOR render uncapped, hindsight (this seat) | 936 / 953 | 192 if all were reached | 9.84 | 9bdd4c4 | ignores the 80 cap |
 
 - Kernel units in epoch 0, as reported by the director: searches 192, research 300, kernel loads 218, originals 1, overflow renders 0 (total 711).
 - Arithmetic checked by this seat: 7.61, 7.88 (1512/192) and 6.17 (1178/191, per CORRECT field, so over 191) agree with the units given, and the split adds to 711.
-- **One figure doesn't agree.** The aimed search is described as "24 and 23 more than shipped", but 736 and 776 are each 25 above 711 and 751. It may be that shipped at 4d2b20a was 712 / 753, which hasn't been given. Compare like with like: same revision, or remeasure on R.
+- **Baseline resolved:** the aimed search is compared with 712/753 shipped at 4d2b20a (7.63), so +24/+23 agrees (checked: 1465/192 = 7.63). The earlier mismatch came from comparing it with 711/751, which are f8a1a20 and fde764d. The editor is to remeasure the shipped strategy and this alternative on R in the final meters, if time allows.
 - The 7.53 unconstrained-batch figure (723 units, one pass) is a batch run at bdf5c99; single builds in epoch 0 are given as 711. They are different runs.
 - The final table is to come from the editor's meters on R (run-list steps 3 and 5). This table supplies the labels and the floor. Cautions adopted by the producer: 6.14 is a batch-600 figure, not the single-build cost; the floor is hindsight, not reachable; stage 3 is not comparable with stage 4.
