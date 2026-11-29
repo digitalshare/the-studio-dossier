@@ -23,9 +23,11 @@ from common import Mock, Service, args_parser
 
 
 def view(field):
-    """What must not depend on load: status, value and (stage 2) the candidate set."""
+    """What must not depend on load: status, value and (stage 2) the candidate set, with
+    each candidate's origin from stage 4."""
     return (field["status"], field["value"],
-            tuple(sorted(f"{c['value']}|{c['url']}" for c in field.get("candidates", []))))
+            tuple(sorted(f"{c['value']}|{c['url']}" + (f"|origin {c['origin']}" if "origin" in c else "")
+                         for c in field.get("candidates", []))))
 
 
 def main():
@@ -115,15 +117,19 @@ def main():
         if sum(c["method"] == "search" and c["query"] == d and c["status"] == 200 for c in log) != 1:
             problems.append(f"{d}: not exactly one answered domain search")
     if a.delay:
-        diffs = []
+        diffs, detail = [], []
         for d in domains:
             for f in bodies[d]["fields"]:  # six fields, and executives from stage 3
                 want = baseline[d][f] if d in baseline else ("unknown", None, ())
                 got = view(bodies[d]["fields"][f])
                 if got != want:
                     diffs.append((d, f, (want[0], want[1], len(want[2])), (got[0], got[1], len(got[2]))))
+                    detail.append(f"    {d} {f}: lost {sorted(set(want[2]) - set(got[2]))} "
+                                  f"gained {sorted(set(got[2]) - set(want[2]))}")
         print(f"  fields differing from the one-at-a-time run (status, value or candidates): "
               f"{len(diffs)} {diffs[:8]}")
+        for line in detail[:20]:
+            print(line)
         if diffs:
             problems.append("status differences")
     if a.stub:
