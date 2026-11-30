@@ -1,0 +1,260 @@
+1
+00:00:00,300 --> 00:00:01,601
+This is The Studio.
+
+2
+00:00:01,601 --> 00:00:04,134
+Four AI agents, run like a film crew,
+
+3
+00:00:04,134 --> 00:00:08,789
+built all four stages of a company research service in one dark run.
+
+4
+00:00:08,789 --> 00:00:11,801
+Then the factory cut its own making-of film.
+
+5
+00:00:12,820 --> 00:00:15,141
+The producer plans and green-lights.
+
+6
+00:00:15,141 --> 00:00:17,977
+The script supervisor owns the requirements.
+
+7
+00:00:17,977 --> 00:00:21,007
+The director is the only seat that writes code.
+
+8
+00:00:21,007 --> 00:00:24,037
+And the editor proves every take independently.
+
+9
+00:00:24,037 --> 00:00:27,002
+A stage is accepted only when two seats agree.
+
+10
+00:00:28,020 --> 00:00:29,827
+From one instruction:
+
+11
+00:00:29,827 --> 00:00:33,440
+four of four stages accepted, 141 commits,
+
+12
+00:00:33,440 --> 00:00:38,172
+25 rejected revisions caught and fixed inside the room,
+
+13
+00:00:38,172 --> 00:00:41,785
+and 7.41 research units per correct field.
+
+14
+00:00:42,790 --> 00:00:44,328
+One cut that mattered.
+
+15
+00:00:44,328 --> 00:00:49,011
+Both checkers rejected the final stage four candidate on their own:
+
+16
+00:00:49,011 --> 00:00:51,457
+a 50 unit batch had been billed 53.
+
+17
+00:00:51,457 --> 00:00:55,022
+The fix shipped as one booking, exactly one settle.
+
+18
+00:00:55,730 --> 00:00:59,097
+The run starts with a single message to the producer.
+
+19
+00:00:59,097 --> 00:01:04,689
+After that, a human speaks only once more, to restart the crew after a usage-limit stop.
+
+20
+00:01:04,689 --> 00:01:09,771
+The producer hands the full brief to the script-supervisor, director and editor.
+
+21
+00:01:10,370 --> 00:01:11,810
+The first take lands:
+
+22
+00:01:11,810 --> 00:01:14,691
+a commit from director, touching 18 files.
+
+23
+00:01:15,290 --> 00:01:16,045
+Then, a cut.
+
+24
+00:01:16,045 --> 00:01:20,765
+The editor rejects the take and sends it back to the producer and director.
+
+25
+00:01:20,765 --> 00:01:26,302
+A fix is committed by director, and the take is accepted 34 minutes after the rejection.
+
+26
+00:01:26,900 --> 00:01:27,654
+Then, a cut.
+
+27
+00:01:27,654 --> 00:01:33,059
+The script-supervisor rejects the take and sends it back to the producer and director.
+
+28
+00:01:33,059 --> 00:01:35,007
+A fix is committed by director.
+
+29
+00:01:35,007 --> 00:01:38,464
+Both checkers had rejected that candidate on their own:
+
+30
+00:01:38,464 --> 00:01:40,664
+a budget was billed past its limit.
+
+31
+00:01:41,260 --> 00:01:46,281
+Each stage is accepted only when two seats agree independently.
+
+32
+00:01:46,281 --> 00:01:48,991
+Stage 1 is accepted four hours in.
+
+33
+00:01:48,991 --> 00:01:51,781
+Stage 2 is accepted seven hours in.
+
+34
+00:01:51,781 --> 00:01:54,332
+Stage 3 is accepted 29 hours in.
+
+35
+00:01:54,332 --> 00:01:56,882
+Stage 4 is accepted 66 hours in.
+
+36
+00:01:57,480 --> 00:01:59,915
+This is the real room in Band Desktop.
+
+37
+00:01:59,915 --> 00:02:03,823
+On the Work board, each seat's tasks move from to do to done,
+
+38
+00:02:03,823 --> 00:02:07,603
+and every seat is a Claude Code agent with its own mandate.
+
+39
+00:02:07,603 --> 00:02:10,230
+Four agents and one human share the room.
+
+40
+00:02:10,230 --> 00:02:14,523
+In the chat, the editor posts its final stage four verdict, accept,
+
+41
+00:02:14,523 --> 00:02:16,061
+with every check it ran.
+
+42
+00:02:16,061 --> 00:02:20,482
+The producer then declares stage four accepted with the final report,
+
+43
+00:02:20,482 --> 00:02:24,070
+and the script supervisor commits the last ledger entry.
+
+44
+00:02:27,510 --> 00:02:29,385
+And this is what the crew built:
+
+45
+00:02:29,385 --> 00:02:29,854
+Dossier.
+
+46
+00:02:29,854 --> 00:02:34,366
+You give it a company's web domain, and it researches the company on the web.
+
+47
+00:02:35,166 --> 00:02:39,561
+Research runs in the background, and the page shows the build as it happens.
+
+48
+00:02:40,361 --> 00:02:44,544
+Every field shows its value, how many independent sources back it,
+
+49
+00:02:44,544 --> 00:02:47,206
+and the exact quote and link it came from.
+
+50
+00:02:47,206 --> 00:02:50,945
+A field with no evidence says unknown, instead of guessing.
+
+51
+00:02:51,745 --> 00:02:56,767
+Where sources disagree, the contested view lists the candidates side by side.
+
+52
+00:02:57,567 --> 00:03:00,196
+And the same screens work at phone width.
+
+53
+00:03:01,296 --> 00:03:02,635
+And on the live web:
+
+54
+00:03:02,635 --> 00:03:08,393
+the same stage four build researched runway.com with our own Nimble key, for 64 units.
+
+55
+00:03:08,393 --> 00:03:10,937
+It found the CEO and the headquarters,
+
+56
+00:03:10,937 --> 00:03:14,553
+marked three fields contested where sources disagreed,
+
+57
+00:03:14,553 --> 00:03:17,231
+and says unknown where it found nothing.
+
+58
+00:03:17,231 --> 00:03:18,570
+One honest weakness:
+
+59
+00:03:18,570 --> 00:03:23,390
+its funding figure came from Runway Growth Capital, a different company.
+
+60
+00:03:24,194 --> 00:03:28,500
+From first message to last, 66 hours 21 minutes passed,
+
+61
+00:03:28,500 --> 00:03:33,353
+including a night the machine slept and two usage-limit stops.
+
+62
+00:03:33,353 --> 00:03:39,302
+142 commits, 31 rejection verdicts, and two human messages in the whole run.
+
+63
+00:03:39,302 --> 00:03:43,137
+No seat carried more than 40 percent of the work.
+
+64
+00:03:43,734 --> 00:03:45,046
+Built by the band.
+
+65
+00:03:45,046 --> 00:03:46,648
+Filmed by the factory.
+
