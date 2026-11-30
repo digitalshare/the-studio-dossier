@@ -37,6 +37,8 @@ def main():
     p.add_argument("--delay", type=float)
     p.add_argument("--mixed", action="store_true")
     p.add_argument("--stub")
+    p.add_argument("--batch", action="store_true",
+                   help="send the N domains as one POST /batches (N <= 50, budget 100000)")
     a = p.parse_args()
     sample = sorted(Corpus(a.corpus).companies)
     svc, mock = Service(a.service, timeout=60), Mock(a.mock, a.token)
@@ -82,8 +84,13 @@ def main():
         posted[d] = time.monotonic()
         return svc.create(token, d).status_code
 
-    with ThreadPoolExecutor(min(a.n, 50)) as pool:
-        codes = sorted(set(pool.map(post, domains)))
+    if a.batch:
+        posted.update(dict.fromkeys(domains, time.monotonic()))
+        codes = [svc.post("/batches", token, idem=format(time.time_ns(), "x"),
+                          json={"domains": domains, "budget_units": 100000}).status_code]
+    else:
+        with ThreadPoolExecutor(min(a.n, 50)) as pool:
+            codes = sorted(set(pool.map(post, domains)))
     while len(ended) < len(domains) and time.monotonic() - started < 120:
         for row in svc.get("/dossiers?limit=200", token).json()["dossiers"]:
             if row["state"] != "building":
@@ -102,7 +109,7 @@ def main():
     for b in bodies.values():
         states[b["state"]] = states.get(b["state"], 0) + 1
     problems = []
-    print(f"burst {a.n}{' mixed' if a.mixed else ' pageless'} delay {a.delay}: codes {codes}; "
+    print(f"burst {a.n}{' mixed' if a.mixed else ' pageless'}{' as one batch' if a.batch else ''} delay {a.delay}: codes {codes}; "
           f"states {states}; slowest build {worst:.2f}s; over 10 s {len(late) + unfinished}/{a.n}"
           f"{' ' + str(late[-5:]) if late else ''}; slowest read {slow_read[0]:.2f}s {slow_read[1]}; "
           f"calls {len(log)}; units total {sum(c['cost'] for c in log)}, "
