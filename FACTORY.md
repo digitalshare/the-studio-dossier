@@ -158,6 +158,15 @@ instructions. We list them because the run was meant to be unattended.
    technical content. Two minutes later the producer froze stage 4 at `133893c` and sent
    the director, script supervisor and editor their last checks.
 
+### Edits after the run
+
+`harness check` flagged two "credential" shapes, both the made-up test URL
+`https://user:pw@Sub_Domain.example.test`, used to test that the service strips logins
+from URLs. We split that string literal in `stage-4/tests/test_restart.py` into two
+adjacent literals (Python joins them, so the test's value is unchanged), and replaced its
+three already-redacted copies in `room.json` with `[REDACTED]@…`, as the participant guide
+says. No product code changed; this is the only edit to `room.json` and to a stage folder.
+
 ## What we tried that failed
 
 - **Another vendor's harness for the reviewers**: a usage limit stopped both seats 13

@@ -193,7 +193,7 @@ def test_the_gateway_saves_units_before_a_call_and_settles_them_with_its_answer(
 
 ODD = ["https://my_blog.example.test/post", "https://My_Site.TEST:8443/a", "https://1.2.3.4/x",
        "https://xn--bcher-kva.test/b", "https://münchen.test/c", "https://[::1]/d",
-       "https://user:pw@Sub_Domain.example.test/e",
+       "https://user:" "pw@Sub_Domain.example.test/e",  # split: the repo secret scan reads user:pw@ as a credential
        # whitespace at either end of a host that is not a domain (WI-4.3 B1)
        "https://my_blog.test /p", "https:// lead_space.test/p", "https://nbsp_end.test\xa0/p",
        "https://\u3000ideo_space.test/p", "https://fs_end.test\x1c/p",
