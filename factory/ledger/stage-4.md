@@ -240,3 +240,49 @@ Confirmed unless listed: all rulings and entries as amended for stage 3 (D-02, D
 - C-14 and C-15, producer's decisions.
   - C-14: fix in this round, within the limits above. Tests: a surrogate token is 422 and changes nothing; the service's own export with a surrogate display_name imports with 204.
   - C-15: ACCEPTED as known gap K-B07K, no code change; max_blind_reads is not touched. Reasons given: the sample cost for no gain (711/751 to 914/914 units, 192/192 unchanged, builds reaching 80), a scheduling change would reopen the budget, 80-cap and 10 s audits, and render already records the same departure. The final report states it as NOT MET on kernel, with cause, cost and effect (on pages that do not name the company a field can come out wrong). stage-3/ stays frozen with the same gap. The whole-ledger verdict lists S2-022 on kernel as this named exception.
+
+- C-16 (this seat; the render turn of an evicted read; 133893c; C-07, C-03 N1).
+  - RULING: allowed. A queued kernel read that gave its unit up never loads. It may then ask for a render in its own turn, as a failed kernel read does: its request holds back lower-ranked renders, and it may take units from lower-ranked unsent reads. This reads that render as the page's own need, in N1 order, and extends the list of earlier needs in C-07 (a).
+  - C-07 (a) holds (from reading): an evicted read returns before goto, also when evicted while waiting for a slot. C-07 note (3) holds: it leaves the queue and reserves the render's 3 units before sending.
+
+## FINAL WHOLE-LEDGER AUDIT (script-supervisor), R = 133893c39841e42b8c038d91dde749fc925ababe
+
+Verdict: ACCEPT
+
+No failing id. Producer: stage 4 is accepted at this revision on both verdicts, and stage-4/ is frozen (as reported to this seat).
+
+### Basis and limits
+Clean extract of R, fake providers and fake kernel sessions, stand-ins for Starlette and WebRouter. This seat used no HTTP service, mock web server, Chromium or image, did not run the test suite, and ran no CPU load loop. It used the mock's sample corpus and ranking code in-process for the oracle and batch runs. The editor's results are not part of this seat's evidence.
+
+### S4 ids (99)
+- MET, with runs at R (some only in part): 001-027, 030, 031, 033, 037-040, 043, 044, 051, 052, 055-067, 069-072, 074-077, 079-081, 083, 085-089, 090 (kept replay only), 091-096.
+- MET by reading or earlier runs only: 028, 029, 032, 034-036, 041, 042, 045-050, 053, 073, 078, 082, 084, 097. Routes, timeline, builds and store are unchanged since 6d3282d.
+- CANNOT TELL by this seat, resting on the editor's runs: 054, 068, 098, 099.
+- Stage folders 1-3 are unchanged since their last commits (0315574, fda5df3, 8e7eedf); their suites were not rerun here.
+- Closed since the item audits: S4-017, 022-025, 074, 081, 083, 095, 096.
+
+### Runs at R
+- Originals: late.py 4 of 4 rows read wire as evidence (F6 closed); w_blind, w and twowait origins right in every row; chains, cycles and unserved originals right.
+- Charging (F4): an unsent call charges 0, a sent call that fails unforeseen charges 3, refusals charge 0.
+- Engine fuzz, on each route: 1500 with about 20% cancelled, 800 with none, 1500 all cancelled: 0 problems (cancel leak closed).
+- Oracle: kernel 711/751 units, 0 differences in 192 fields; render 958/932, only brightwater-labs funding_total in epoch 1 unread.
+- Batches, both routes: no over-budget moment in the budget table; 60 faulty batches clean. At budget 960: kernel spent 711, render 958, both 93/93 valued fields; with research failing 85 (the other 8 need research-only pages).
+- SIGKILL, 100 per route: 0 problems; 102 / 188 builds cut off; billed at most counted (9412/9608, 7226/7329).
+- Also passed: corroboration and investor typing, 40 header and kind checks, investor names over 200,000 sentences, 27 batch request rows, 10 identical POSTs giving one batch, upgrades and damaged exports.
+- Short kernel probes: N1 patterns at 24 and 30 units, N2 waiter served at 1.06 s, N3 exit 70 on failed BEGIN and COMMIT, no session lost after 300 cancel rounds, evicted-read settles right.
+- C-14: a surrogate token, token user_id, user id or batch id gives 422, changes nothing, and the journal reopens (accepted control for each); the service's own export with a surrogate email and display_name imports.
+- 133893c: the new test's body, run without pytest, fails on e7f26c8 (kkn-n) and passes on R. Gateway stress, 1500 per row, 0 broken invariants; a later page rendered after an earlier one went unread: all loads succeed 16 (e7f26c8) to 0, mixed failures 38 to 19. In the second stress: 0 without rejected text, 74 with rejected text common (74 at e7f26c8, 70 at 4d8a0d1). With renders succeeding, runs leaving a page unread with 3 or more units free fell 47 to 0 and 75 to 0; with 1 or more free, 72 to 54 and 461 to 428.
+
+### Known gaps for the final report
+- S2-022 on the kernel route: NOT MET, named exception K-B07K (C-15). The 3-blind-read cap is unchanged. Measured at 001aa22, not R: 4 of 5 pages read in the fake case; lifting the cap costs 711/751 to 914/914 units with the same 192/192.
+- K-S2B (C-12): an export holding an over-budget batch is refused with 422 (rerun at R); the journal's load-and-log is from reading. No run reached that state through the service's own operation.
+- K-E2B (C-13): not timed by this seat. It is a breach only under the condition in C-13.
+- P4-03: accepted limit; not rerun at R.
+- C-07 (b): a later kernel read can still pass an earlier unread page (96 of 1500 without rejected text, 134 with mixed failures). The remaining later renders appeared only in mixes with rejected text; the seeds were not classified one by one.
+- rate_limit rows and the 200-build burst over 10 s: not measured by this seat, so not graded here. B-09 excludes only the 429 waits.
+
+### Not run at R
+A kill during a READY dossier's refresh (S4-084), P4-03, and the long-unnamed repro (K-B07K).
+
+### Shared machine
+This seat posted "supervisor runs done" at about 01:38. Its last stress pass probably overlapped the editor's heavy runs from 01:37, and a few checks lasting seconds ran after the post.
