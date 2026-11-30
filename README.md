@@ -52,7 +52,7 @@ The recording and film tools are part of our factory kit, not of the service:
 `capture.py` bundles a run (room, commits, check reports, a demo case with every
 provider call); `viewer.html` replays it as seat lanes with hand-offs, cuts and prints;
 `beats.py` → `script.py` → `render.py` turn it into a narrated video whose every number
-is checked against the recording. Video: **[link]**. Slides: **[link]**.
+is checked against the recording. Video: [`film/the-studio-making-of.mp4`](film/the-studio-making-of.mp4) (2 min, with footage of the real room in Band Desktop). Slides: [The Studio deck](https://claude.ai/artifact/WuxLMzeqZ2jfc493m1p4ok).
 
 ## Sponsors used
 
