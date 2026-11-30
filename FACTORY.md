@@ -107,6 +107,7 @@ render turn) and was fixed in `133893c`.
 | Stage 4 accepted | 12:59 UTC Nov 30, revision `133893c`, after 10 rejected revisions |
 | Commits | 141, every one under a seat name (director 57, script supervisor 50, editor 34; the producer commits nothing) |
 | Research economy, stage 4, sample corpus | 7.41 units per correct field on the kernel route (711 units for 12 builds, 192/192 fields); 9.98 on the render route |
+| Model spend | $452 for the judged room, as Band Desktop reports it (four seats, all stages) |
 | Final checks at `133893c` | harness 153/153 on the host and in isolated mode; stage-4 suite 297 passed, 0 failed in 16 runs, 15 of them under CPU load |
 
 ### Known gaps at the end of the run
