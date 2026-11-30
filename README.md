@@ -1,9 +1,10 @@
-# The Studio — a software factory that films itself
+# The Studio — a four-agent software factory, run like a film crew
 
 A four-seat coding factory in one Band Desktop room, run like a film crew. One human
 message starts it; the seats plan, build, prove and accept every stage of the Dossier
-service with no further human input. Every run is recorded, can be replayed as a
-timeline, and is cut into a narrated making-of film.
+service; the only later human message was one restart nudge after a usage-limit stop.
+Every run is recorded, and our film tooling (scripts we wrote, not the seats) turns the
+recording into a timeline replay and a narrated making-of video.
 
 | Seat | Role in one line |
 |---|---|

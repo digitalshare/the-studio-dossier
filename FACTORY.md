@@ -1,8 +1,8 @@
 # FACTORY — The Studio
 
-A four-seat software factory in one Band Desktop room, run like a film crew, that also
-films itself: every run is recorded, can be replayed as a timeline, and is cut into a
-narrated making-of video.
+A four-seat software factory in one Band Desktop room, run like a film crew. Every run
+is recorded, and our film tooling (scripts we wrote, run after the run; not a seat) turns
+the recording into a timeline replay and a narrated making-of video.
 
 The producer plans and accepts. The script supervisor owns what the requirements say.
 The director writes the product. The editor proves it. In the room's shorthand, a
@@ -195,8 +195,12 @@ Tooling: `tools/record/capture.py`, `tools/record/democase.py`, `tools/replay/vi
 
 ## The making-of film
 
-The factory films itself. From a recording, `tools/film/beats.py` extracts what happened
-(dispatch, first take, each cut and its fix, each print, the demo case, closing numbers);
-`tools/film/script.py` has a model write the narration and keeps a line only if every
-number in it appears in the extracted facts; `tools/film/render.py` plays the replay
-scene by scene, adds voiceover and splices in a screen recording of the real room.
+The seats do not make the video, and the Dossier service has no video feature. After the
+run, our film tooling works from the recording: `tools/film/beats.py` extracts what
+happened (dispatch, first take, each cut and its fix, each accepted stage, closing
+numbers); `tools/film/script.py` writes the narration from those facts (a model rewrite
+is optional and kept only if every number appears in the facts; for the submitted film we
+used the template lines); `tools/film/render.py` plays the replay scene by scene, adds
+voiceover and splices in our screen recording of the real room. `appreel.py` adds the
+app screens and `finalcut.py` adds a voiced slide intro, the live runway.com result and
+burned-in subtitles.
